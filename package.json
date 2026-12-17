@@ -1,0 +1,13 @@
+{
+  "name": "kupora",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kupora - conversor inteligente de links de afiliados para Telegram",
+  "scripts": {
+    "start": "bun run src/main.ts",
+    "dev": "bun --watch src/main.ts",
+    "test": "bun test",
+    "build:check": "bun build src/main.ts --target=bun --outdir=.tmp-build"
+  }
+}
