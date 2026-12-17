@@ -88,7 +88,7 @@ function addRow(bucket: Bucket, row: any): void {
 function rate(bucket: Bucket): number | null {
   const attempted = bucket.success + bucket.error + bucket.notFound + bucket.invalid;
   if (attempted === 0) return null;
-  return Math.round((bucket.success / attempted) * 1000) / 1000;
+  return Math.round((bucket.success / attempted) * 1000) / 10;
 }
 
 export function getStats(daysInput: unknown = 30) {
