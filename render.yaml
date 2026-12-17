@@ -1,0 +1,33 @@
+# Blueprint do Render para o Kupora em modo somente-bot.
+# No Render: New > Blueprint > selecione o repositório olicinal99-ux/kupora.
+# Preencha os segredos pedidos (TELEGRAM_BOT_TOKEN, SHOPEE_APP_ID, SHOPEE_APP_SECRET).
+services:
+  - type: web
+    name: kupora-bot
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: bun install
+    startCommand: bun run start
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    envVars:
+      - key: BUN_VERSION
+        value: 1.4.2
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 10000
+      - key: DATA_DIR
+        value: ./data
+      - key: KUPORA_MASTER_KEY
+        generateValue: true
+      - key: TELEGRAM_BOT_USERNAME
+        value: kupora_bot
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: SHOPEE_APP_ID
+        sync: false
+      - key: SHOPEE_APP_SECRET
+        sync: false
