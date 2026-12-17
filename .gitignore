@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+data/
+*.log
+*.sqlite
+*.sqlite-*
+.DS_Store
+.tmp-*
+.cloud-attachments/
+.freebuff/
