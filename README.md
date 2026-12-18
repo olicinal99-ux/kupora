@@ -71,15 +71,41 @@ A conexão MCP do Telegram disponível no Freebuff foi consultada: `getMe` confi
 Comandos de usuário: `/start`, `/help`, `/sobre`, `/suporte`, `/id`.
 Comandos administrativos (somente IDs autorizados): `/status`, `/link`, `/marketplaces`, `/config`, `/pausar`, `/retomar`, `/historico`, `/estatisticas`, `/testar`. `/oferta` e `/buscar` apenas informam que o recurso é da V2; nada é publicado.
 
+## OAuth 2.0 do Mercado Livre
+
+O servidor HTTP do Kupora expõe o fluxo OAuth 2.0 (Authorization Code) do Mercado Livre:
+
+- `GET /auth/mercadolivre` — inicia a autorização. Exige o token administrativo.
+- `GET /auth/mercadolivre/callback` — recebe `code` e `state`, valida o state, troca o código pelos tokens e salva os tokens cifrados no SQLite.
+- `GET /auth/mercadolivre/status` — informa se a conta está conectada. Exige o token administrativo. Não mostra tokens.
+- `GET /health` — health check público sem informações sensíveis. O `/healthz` continua existindo para o Render.
+
+Variáveis necessárias no Render: `ML_CLIENT_ID`, `ML_CLIENT_SECRET`, `ML_REDIRECT_URI` (`https://kupora-bot.onrender.com/auth/mercadolivre/callback`), `KUPORA_ADMIN_TOKEN` (token secreto para proteger as rotas administrativas) e, opcionalmente, `ML_ACCESS_TOKEN` e `ML_REFRESH_TOKEN` como carga inicial quando ainda não há tokens salvos. O `state` OAuth é aleatório, de uso único, expira em 10 minutos e fica salvo no SQLite. O access token é renovado automaticamente com o refresh token antes de expirar; o novo refresh token retornado pela API substitui o anterior.
+
+Para iniciar a autorização, use o header `x-admin-token` ou `Authorization: Bearer <token>` (ou o parâmetro `token` na URL):
+
+```bash
+curl -i -H "x-admin-token: SEU_KUPORA_ADMIN_TOKEN" https://kupora-bot.onrender.com/auth/mercadolivre
+```
+
+Abra a URL de redirecionamento retornada no navegador, faça login no Mercado Livre e autorize o aplicativo. Depois confira o status:
+
+```bash
+curl -H "x-admin-token: SEU_KUPORA_ADMIN_TOKEN" https://kupora-bot.onrender.com/auth/mercadolivre/status
+```
+
+No plano gratuito do Render o disco é temporário: para manter os tokens após restart/redeploy, use disco pago com `DATA_DIR=/var/data` ou defina `ML_REFRESH_TOKEN` novamente após uma nova autorização.
+
 ## Arquitetura
 
 ```
 src/
-  main.ts                    Entrada única: bot do Telegram + health check HTTP para o Render
+  main.ts                    Entrada única: bot do Telegram + health check + rotas OAuth
   config.ts, db.ts, vault.ts, http.ts, logger.ts, format.ts, urls.ts
   integrations/catalog.ts    Definição dos campos e limites de cada integração
   services/
     integrations.ts          Cofre cifrado, seed/sync por ambiente, validação e testes de conexão
+    mercado-livre-oauth.ts   Fluxo OAuth 2.0 do Mercado Livre, tokens cifrados e renovação automática
     converter.ts             Fluxo principal: detectar, resolver, validar, deduplicar, registrar
     stats.ts                 Histórico, estatísticas e visão geral
     users.ts                 Usuários do Telegram e bloqueios
