@@ -31,3 +31,15 @@ services:
         sync: false
       - key: SHOPEE_APP_SECRET
         sync: false
+      - key: KUPORA_ADMIN_TOKEN
+        sync: false
+      - key: ML_CLIENT_ID
+        sync: false
+      - key: ML_CLIENT_SECRET
+        sync: false
+      - key: ML_REDIRECT_URI
+        value: https://kupora-bot.onrender.com/auth/mercadolivre/callback
+      - key: ML_ACCESS_TOKEN
+        sync: false
+      - key: ML_REFRESH_TOKEN
+        sync: false

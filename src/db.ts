@@ -81,6 +81,23 @@ CREATE TABLE IF NOT EXISTS logs (
   message TEXT NOT NULL,
   meta_json TEXT
 );
+
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+  provider TEXT PRIMARY KEY,
+  access_token_enc TEXT NOT NULL DEFAULT '',
+  refresh_token_enc TEXT NOT NULL DEFAULT '',
+  expires_at TEXT,
+  connected_at TEXT,
+  updated_at TEXT NOT NULL,
+  account_id TEXT,
+  last_error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
 `;
 
 export function initDb(path: string): Database {
