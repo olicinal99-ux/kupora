@@ -4,6 +4,8 @@ import { closeDb, getDb, initDb } from "./db";
 import { logEvent, redact } from "./logger";
 import { ensureIntegrationsSeeded, syncIntegrationsFromEnv } from "./services/integrations";
 import { getBotStatus, startTelegramBot, stopTelegramBot } from "./telegram/bot";
+import { startMercadoLivreTokenRefresh } from "./services/mercado-livre-oauth";
+import { handleMercadoLivreOAuthRequest } from "./services/mercado-livre-oauth-routes";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -40,14 +42,24 @@ function healthResponse(): Response {
   });
 }
 
+function publicHealthResponse(): Response {
+  try {
+    getDb().query("SELECT 1 AS ok").get();
+  } catch {
+    return json({ ok: false, app: "kupora", status: "unhealthy" }, 503);
+  }
+  return json({ ok: true, app: "kupora", status: "healthy", time: new Date().toISOString() });
+}
+
 /**
  * Entrada do Kupora em modo somente-bot (Render).
- * Sobe apenas um servidor HTTP mínimo de health check e o worker do Telegram.
+ * Sobe apenas um servidor HTTP mínimo de health check, rotas OAuth do Mercado Livre e o worker do Telegram.
  */
 export async function startBotService(options: { port?: number; hostname?: string } = {}) {
   initDb(resolve(dataDir(), "kupora.sqlite"));
   ensureIntegrationsSeeded();
   syncIntegrationsFromEnv();
+  const stopMercadoLivreRefresh = startMercadoLivreTokenRefresh();
 
   const port = options.port ?? botPort();
   const hostname = options.hostname ?? botHost();
@@ -55,11 +67,16 @@ export async function startBotService(options: { port?: number; hostname?: strin
   const server = Bun.serve({
     hostname,
     port,
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
+      if (request.method === "GET" && url.pathname === "/health") {
+        return publicHealthResponse();
+      }
       if (request.method === "GET" && (url.pathname === "/healthz" || url.pathname === "/")) {
         return healthResponse();
       }
+      const oauthResponse = await handleMercadoLivreOAuthRequest(request, url);
+      if (oauthResponse) return oauthResponse;
       return json({ ok: false, error: "Not found" }, 404);
     },
     error(error) {
@@ -143,6 +160,11 @@ export async function startBotService(options: { port?: number; hostname?: strin
       retryTimer = null;
     }
     logEvent("info", "server", `Encerrando Kupora (${signal})`);
+    try {
+      stopMercadoLivreRefresh();
+    } catch {
+      // ignora
+    }
     try {
       await stopTelegramBot();
     } catch {
