@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { closeDb, getDb, initDb } from "../src/db";
 import { ensureIntegrationsSeeded, updateIntegration } from "../src/services/integrations";
 import { convertLink } from "../src/services/converter";
+import { processMessageLinks } from "../src/services/message-flow";
+import { buildMessageReply } from "../src/telegram/messages";
 import { upsertTelegramUser, getUser } from "../src/services/users";
 import { sealJson } from "../src/vault";
 
@@ -171,6 +173,21 @@ describe("conversor - caminhos sem chamada externa", () => {
     const user = getUser("555");
     expect(user?.requests).toBe(1);
     expect(user?.conversions).toBe(1);
+  });
+
+  test("mensagem com texto e dois links converte cada link sem chamada externa", async () => {
+    const text =
+      "Olha estes achados: https://s.shopee.com.br/4VfCuPCdiT e https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM corre!";
+    const results = await processMessageLinks(text, { source: "telegram", telegramUserId: "201", chatId: "201" });
+    expect(results).toHaveLength(2);
+    expect(results[0].outcome?.status).toBe("already_affiliate");
+    expect(results[1].outcome?.status).toBe("unavailable");
+    const reply = buildMessageReply(text, results);
+    expect(reply.html).toContain("Olha estes achados:");
+    expect(reply.html).toContain("https://s.shopee.com.br/4VfCuPCdiT");
+    expect(reply.html).toContain("https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM");
+    expect(reply.html).toContain("corre!");
+    expect(reply.buttonUrl).toBeNull();
   });
 
   test("registro antigo fora da janela de deduplicação não é reaproveitado", async () => {
