@@ -3,7 +3,6 @@ import { isIP } from "node:net";
 import { IntegrationError, withProviderLimit } from "./http";
 
 export type PlatformId = "mercado_livre" | "shopee" | "amazon" | "magalu";
-
 export interface UrlAnalysis {
   platform: PlatformId | "unknown";
   canonicalKey: string | null;
@@ -18,10 +17,25 @@ export interface UrlAnalysis {
 }
 
 const PLATFORM_HOSTS: Record<PlatformId, string[]> = {
-  mercado_livre: ["mercadolivre.com.br", "mercadolibre.com", "meli.la"],
-  shopee: ["shopee.com.br", "shope.ee", "shp.ee"],
+  mercado_livre: [
+    "mercadolivre.com.br",
+    "mercadolivre.com",
+    "mercadolibre.com",
+    "mercadolibre.com.br",
+    "mercadolibre.com.ar",
+    "mercadolibre.com.mx",
+    "meli.la",
+  ],
+  shopee: ["shopee.com.br", "shopee.com", "shope.ee", "shp.ee"],
   amazon: ["amazon.com.br", "amzn.to", "amzn.eu", "a.co"],
-  magalu: ["magazineluiza.com.br", "magalu.com", "magazinevoce.com.br", "magazineluiza.onelink.me", "p.magalu.com"],
+  magalu: [
+    "magazineluiza.com.br",
+    "magalu.com",
+    "magazinevoce.com.br",
+    "magazinevoce.com",
+    "magazineluiza.onelink.me",
+    "p.magalu.com",
+  ],
 };
 
 // Encurtadores conhecidos: precisam ser resolvidos antes de decidir se o link é de afiliado.
@@ -50,6 +64,9 @@ export function parseHttpUrl(raw: string): URL | null {
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     if (url.username || url.password) return null;
     if (!url.hostname.includes(".")) return null;
+    const host = cleanHostname(url.hostname);
+    if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) return null;
+    if (isIP(host) && isPrivateAddress(host)) return null;
     return url;
   } catch {
     return null;
@@ -62,17 +79,81 @@ function trimTrailingPunctuation(value: string): string {
   return out;
 }
 
+export interface ExtractedUrl {
+  /** Texto como apareceu na mensagem (sem pontuação final). */
+  raw: string;
+  /** URL absoluta com esquema. */
+  url: string;
+  /** URL normalizada, usada para agrupar repetições do mesmo endereço. */
+  normalized: string;
+  start: number;
+  end: number;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Extrai todos os links de uma mensagem, em qualquer posição do texto.
+ * Aceita URL completa (http/https) ou domínio conhecido sem esquema.
+ * Ignora descrições, preços, emojis e hashtags ao redor do link.
+ */
+export function extractUrls(text: string): ExtractedUrl[] {
+  const raw = String(text ?? "");
+  if (!raw) return [];
+  const found: ExtractedUrl[] = [];
+  const masked = raw.split("");
+
+  const addCandidate = (start: number, end: number, candidate: string, hasScheme: boolean) => {
+    const trimmed = trimTrailingPunctuation(candidate);
+    if (!trimmed) return;
+    const withSchemeUrl = hasScheme ? trimmed : `https://${trimmed}`;
+    const parsed = parseHttpUrl(withSchemeUrl);
+    if (!parsed) return;
+    found.push({
+      raw: trimmed,
+      url: parsed.toString(),
+      normalized: parsed.toString(),
+      start,
+      end: start + trimmed.length,
+    });
+  };
+
+  // 1) URLs completas com esquema, em qualquer posição.
+  const schemeRe = /https?:\/\/[^\s<>"']+/gi;
+  let match: RegExpExecArray | null;
+  while ((match = schemeRe.exec(raw)) !== null) {
+    const candidate = match[0];
+    const start = match.index;
+    addCandidate(start, start + candidate.length, candidate, true);
+    for (let i = start; i < start + candidate.length; i++) masked[i] = " ";
+  }
+
+  // 2) Domínios conhecidos sem esquema (ex.: shopee.com.br/product/1/2).
+  const domains = Object.values(PLATFORM_HOSTS)
+    .flat()
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+  const maskedText = masked.join("");
+  const bareRe = new RegExp(
+    `(?:^|[^\\w@.\\-/])((?:[a-z0-9-]+\\.)*(?:${domains.join("|")})(?:\\/[^\\s<>"']*)?)`,
+    "gi",
+  );
+  while ((match = bareRe.exec(maskedText)) !== null) {
+    const candidate = match[1];
+    const start = match.index + (match[0].length - candidate.length);
+    addCandidate(start, start + candidate.length, candidate, false);
+  }
+
+  found.sort((a, b) => a.start - b.start || a.end - b.end);
+  return found;
+}
+
 /** Extrai o primeiro link de uma mensagem. Aceita URL completa ou domínio conhecido sem https://. */
 export function extractFirstUrl(text: string): string | null {
-  const raw = String(text ?? "");
-  const withScheme = raw.match(/https?:\/\/[^\s<>"']+/i);
-  if (withScheme) return trimTrailingPunctuation(withScheme[0]);
-  const domains = Object.values(PLATFORM_HOSTS).flat().map((d) => d.replace(/\./g, "\\."));
-  const bare = raw.match(
-    new RegExp(`(?:^|\\s)((?:[a-z0-9-]+\\.)*(?:${domains.join("|")})(?:\\/[^\\s<>"']*)?)`, "i"),
-  );
-  if (!bare) return null;
-  return `https://${trimTrailingPunctuation(bare[1])}`;
+  const first = extractUrls(text)[0];
+  return first ? first.url : null;
 }
 
 export function analyzeUrl(input: string | URL): UrlAnalysis {
