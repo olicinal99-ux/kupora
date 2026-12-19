@@ -5,7 +5,165 @@ import { getStats } from "../services/stats";
 import { getAdminTelegramIds, getRuntimeSettings } from "../settings";
 import { PLATFORM_LABELS } from "../integrations/catalog";
 import type { ConversionOutcome } from "../types";
+import type { MessageLinkResult } from "../services/message-flow";
 import type { BotState, BotStatus } from "./types";
+
+export const NO_LINK_MESSAGE = "Não encontrei nenhum link nessa mensagem. Envie um link de produto para eu converter!";
+export const UNSUPPORTED_STORE_MESSAGE = "Ainda não consigo converter links dessa loja.";
+export const GENERIC_FAILURE_MESSAGE = "Não consegui converter esse link agora. Tente novamente daqui a pouco.";
+
+export interface MessageReply {
+  html: string;
+  buttonUrl: string | null;
+}
+
+function convertedOutcome(outcome: ConversionOutcome | null): ConversionOutcome | null {
+  if (!outcome) return null;
+  if ((outcome.status === "success" || outcome.status === "already_affiliate") && outcome.affiliateUrl) return outcome;
+  return null;
+}
+
+function isConverted(result: MessageLinkResult): boolean {
+  return convertedOutcome(result.outcome) !== null;
+}
+
+function friendlyFailure(result: MessageLinkResult): string {
+  if (!result.outcome) return result.failure || GENERIC_FAILURE_MESSAGE;
+  switch (result.outcome.status) {
+    case "unsupported":
+      return UNSUPPORTED_STORE_MESSAGE;
+    case "error":
+      return GENERIC_FAILURE_MESSAGE;
+    case "unavailable":
+    case "not_configured":
+    case "not_found":
+    case "invalid":
+      return result.outcome.message || GENERIC_FAILURE_MESSAGE;
+    default:
+      return GENERIC_FAILURE_MESSAGE;
+  }
+}
+
+function formatProductLines(outcome: ConversionOutcome): string[] {
+  const platformLabel = PLATFORM_LABELS[outcome.platform] ?? "a loja";
+  const lines: string[] = [];
+  const title = outcome.product?.title ? truncate(outcome.product.title, 140) : null;
+  if (title) lines.push(`🛍️ <b>${esc(title)}</b>`);
+  const price = formatBRL(outcome.product?.price ?? null, outcome.product?.currency ?? "BRL");
+  if (price) lines.push(`💰 ${esc(price)}`);
+  if (outcome.product?.discountPercent && outcome.product.discountPercent > 0) {
+    lines.push(`🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
+  }
+  const shopLine = [outcome.product?.shopName, platformLabel].filter(Boolean).join(" • ");
+  if (shopLine) lines.push(`🏪 ${esc(shopLine)}`);
+  return lines;
+}
+
+function formatConvertedBlock(outcome: ConversionOutcome): string {
+  const url = outcome.affiliateUrl!;
+  if (outcome.status === "already_affiliate") {
+    return `🔗 <b>Link já pronto:</b>\n${esc(url)}`;
+  }
+  const lines = formatProductLines(outcome);
+  if (outcome.reused) lines.push("♻️ Link já gerado recentemente para este produto; reaproveitado para evitar duplicidade.");
+  lines.push(`🔗 <b>Seu link:</b>\n${esc(url)}`);
+  return lines.join("\n");
+}
+
+function formatFailureBlock(result: MessageLinkResult, includeLink: boolean): string {
+  const lines: string[] = [];
+  if (includeLink) lines.push(`🔗 ${esc(result.link.raw)}`);
+  lines.push(esc(friendlyFailure(result)));
+  return lines.join("\n");
+}
+
+function hasSurroundingText(originalText: string, results: MessageLinkResult[]): boolean {
+  const spans = results
+    .flatMap((result) => result.link.occurrences)
+    .sort((a, b) => a.start - b.start);
+  let rest = "";
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor) continue;
+    rest += originalText.slice(cursor, span.start);
+    cursor = span.end;
+  }
+  rest += originalText.slice(cursor);
+  return /[\p{L}\p{N}]/u.test(rest);
+}
+
+/** Mantém o texto original e troca cada endereço pelo link convertido quando possível. */
+function replaceLinksInText(originalText: string, results: MessageLinkResult[]): string {
+  const spans = results
+    .flatMap((result) => {
+      const outcome = convertedOutcome(result.outcome);
+      return result.link.occurrences.map((occurrence) => ({
+        start: occurrence.start,
+        end: occurrence.end,
+        replacement: outcome ? outcome.affiliateUrl! : originalText.slice(occurrence.start, occurrence.end),
+      }));
+    })
+    .sort((a, b) => a.start - b.start);
+
+  let out = "";
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor) continue;
+    out += esc(originalText.slice(cursor, span.start));
+    out += esc(span.replacement);
+    cursor = span.end;
+  }
+  out += esc(originalText.slice(cursor));
+  return out;
+}
+
+/**
+ * Monta a resposta do bot para uma mensagem recebida.
+ * - Sem links: pede um link.
+ * - Com texto ao redor: preserva o texto e substitui apenas os endereços.
+ * - Só links: mostra cada resultado com os dados confirmados pela loja.
+ */
+export function buildMessageReply(originalText: string, results: MessageLinkResult[]): MessageReply {
+  if (!results.length) return { html: NO_LINK_MESSAGE, buttonUrl: null };
+
+  const converted = results.filter(isConverted);
+  const failed = results.filter((result) => !isConverted(result));
+  const singleConverted = results.length === 1 && converted.length === 1 ? convertedOutcome(results[0].outcome) : null;
+  const buttonUrl = singleConverted?.affiliateUrl ?? null;
+
+  let headline: string | null = null;
+  if (failed.length === 0) {
+    headline = results.length === 1 ? "Prontinho! Seu link já está convertido. 🛍️" : "Prontinho! Seus links já estão convertidos. 🛍️";
+  } else if (converted.length > 0) {
+    headline = results.length === 1 ? "Prontinho! Seu link já está convertido. 🛍️" : "Prontinho! Converti os links que consegui. 🛍️";
+  }
+
+  if (hasSurroundingText(originalText, results)) {
+    const parts: string[] = [];
+    if (headline) parts.push(headline);
+    parts.push(replaceLinksInText(originalText, results));
+    if (failed.length) {
+      parts.push(failed.map((result) => `⚠️ ${formatFailureBlock(result, true)}`).join("\n\n"));
+    }
+    return { html: parts.join("\n\n"), buttonUrl };
+  }
+
+  const blocks = results.map((result) => {
+    const outcome = convertedOutcome(result.outcome);
+    if (outcome) return formatConvertedBlock(outcome);
+    const includeLink = results.length > 1;
+    return formatFailureBlock(result, includeLink);
+  });
+
+  const parts: string[] = [];
+  if (headline) parts.push(headline);
+  if (blocks.length === 1) {
+    parts.push(blocks[0]);
+  } else {
+    parts.push(blocks.map((block, index) => `<b>${index + 1}.</b> ${block}`).join("\n\n"));
+  }
+  return { html: parts.join("\n\n"), buttonUrl };
+}
 
 export function formatOutcome(outcome: ConversionOutcome): { html: string; buttonUrl: string | null; buttonText?: string } {
   const platformLabel = PLATFORM_LABELS[outcome.platform] ?? "a loja";
@@ -14,7 +172,7 @@ export function formatOutcome(outcome: ConversionOutcome): { html: string; butto
   if (outcome.status === "success" && url) {
     const title = outcome.product?.title ? truncate(outcome.product.title, 140) : `Produto na ${platformLabel}`;
     const price = formatBRL(outcome.product?.price ?? null, outcome.product?.currency ?? "BRL");
-    const lines: string[] = ["✅ <b>Link pronto!</b>", "", `📦 <b>${esc(title)}</b>`];
+    const lines: string[] = ["Prontinho! Seu link já está convertido. 🛍️", "", `📦 <b>${esc(title)}</b>`];
     if (price) lines.push(`💰 ${esc(price)}`);
     if (outcome.product?.discountPercent && outcome.product.discountPercent > 0) {
       lines.push(`🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
@@ -29,7 +187,7 @@ export function formatOutcome(outcome: ConversionOutcome): { html: string; butto
 
   if (outcome.status === "already_affiliate" && url) {
     const lines = [
-      "🔗 <b>Este link já está pronto.</b>",
+      "Prontinho! Seu link já estava pronto. 🛍️",
       "",
       esc(outcome.message),
       "",
@@ -41,7 +199,13 @@ export function formatOutcome(outcome: ConversionOutcome): { html: string; butto
   }
 
   const prefix = outcome.status === "unavailable" || outcome.status === "not_configured" ? "⚠️" : "❌";
-  const lines = [`${prefix} <b>Não foi possível gerar o link</b>`, "", esc(outcome.message)];
+  const reason =
+    outcome.status === "unsupported"
+      ? UNSUPPORTED_STORE_MESSAGE
+      : outcome.status === "error"
+        ? GENERIC_FAILURE_MESSAGE
+        : outcome.message || GENERIC_FAILURE_MESSAGE;
+  const lines = [`${prefix} <b>Não foi possível gerar o link</b>`, "", esc(reason)];
   if (outcome.errorCode) lines.push("", `<i>Código: ${esc(outcome.errorCode)}</i>`);
   return { html: lines.join("\n"), buttonUrl: null };
 }
