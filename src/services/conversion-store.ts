@@ -20,6 +20,8 @@ export interface BaseFields {
   platform: PlatformId | "unknown";
   productId: string | null;
   canonicalKey: string | null;
+  /** Identifica a conta/marketplace dona do link (ex.: shopee:<appId>). Evita reutilizar link de outra conta. */
+  accountKey?: string | null;
 }
 
 function cleanText(value: unknown, max = 500): string {
@@ -52,8 +54,8 @@ export function recordOutcome(
       `INSERT INTO conversions
         (created_at, source, telegram_user_id, chat_id, platform, status, error_code, input_url, resolved_url,
          canonical_key, product_id, affiliate_url, product_title, price, original_price, discount_percent,
-         currency, image_url, shop_name, reused, deduped_from, latency_ms, message)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         currency, image_url, shop_name, reused, deduped_from, latency_ms, message, account_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       nowIso(),
@@ -79,6 +81,7 @@ export function recordOutcome(
       data.dedupedFrom ?? null,
       latencyMs,
       message,
+      base.accountKey ?? null,
     );
   const id = Number(result.lastInsertRowid);
 
@@ -121,9 +124,27 @@ export function recordOutcome(
   };
 }
 
-export function findCachedSuccess(platform: PlatformId, canonicalKey: string, startedAt: number): any | null {
+export function findCachedSuccess(
+  platform: PlatformId,
+  canonicalKey: string,
+  startedAt: number,
+  accountKey?: string | null,
+): any | null {
   const hours = getRuntimeSettings().dedupeHours;
   const since = new Date(startedAt - hours * 3600_000).toISOString();
+  if (accountKey) {
+    // Só reaproveita links gerados pela mesma conta. Registros antigos sem conta salva continuam aceitos.
+    const row = getDb()
+      .query(
+        `SELECT * FROM conversions
+          WHERE platform = ? AND canonical_key = ? AND status = 'success' AND reused = 0
+            AND affiliate_url IS NOT NULL AND created_at >= ?
+            AND (account_key IS NULL OR account_key = ?)
+          ORDER BY id DESC LIMIT 1`,
+      )
+      .get(platform, canonicalKey, since, accountKey);
+    return row ?? null;
+  }
   const row = getDb()
     .query(
       `SELECT * FROM conversions
