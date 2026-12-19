@@ -1,6 +1,7 @@
 import { escapeHtml as esc, truncate } from "../format";
 import { listPublicIntegrations, testIntegration } from "../services/integrations";
 import { convertLink } from "../services/converter";
+import { groupMessageLinks, processMessageLinks } from "../services/message-flow";
 import { getRuntimeSettings, isTelegramAdmin, setPaused } from "../settings";
 import { countRecentRequests, upsertTelegramUser } from "../services/users";
 import { getStats, listConversions } from "../services/stats";
@@ -8,8 +9,10 @@ import { extractFirstUrl } from "../urls";
 import { logEvent } from "../logger";
 import { sendHtml } from "./send";
 import {
+  NO_LINK_MESSAGE,
   adminConfigText,
   adminStatusText,
+  buildMessageReply,
   formatOutcome,
   publicHelp,
   publicWelcome,
@@ -226,14 +229,8 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
     return;
   }
 
-  const url = extractFirstUrl(text);
-  if (!url) {
-    await sendHtml(
-      token,
-      chatId,
-      "Envie um link de produto para eu converter. Por exemplo:\n<code>https://shopee.com.br/product/...</code>\n\nUse /help para ver os comandos.",
-      { replyTo },
-    );
+  if (groupMessageLinks(text).length === 0) {
+    await sendHtml(token, chatId, NO_LINK_MESSAGE, { replyTo });
     return;
   }
 
@@ -256,7 +253,7 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
     }
   }
 
-  const outcome = await convertLink(url, { source: "telegram", telegramUserId: userId, chatId });
-  const formatted = formatOutcome(outcome);
-  await sendHtml(token, chatId, formatted.html, { replyTo, buttonUrl: formatted.buttonUrl, buttonText: formatted.buttonText });
+  const results = await processMessageLinks(text, { source: "telegram", telegramUserId: userId, chatId });
+  const reply = buildMessageReply(text, results);
+  await sendHtml(token, chatId, reply.html, { replyTo, buttonUrl: reply.buttonUrl, buttonText: "🔗 Abrir link" });
 }
