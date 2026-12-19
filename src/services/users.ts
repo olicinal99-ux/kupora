@@ -95,6 +95,13 @@ export function listUsers(options: { q?: string; limit?: number; offset?: number
   return { items: rows.map(mapRow), total, limit, offset };
 }
 
+export function countActiveUsers(sinceIso: string): number {
+  const row = getDb()
+    .query("SELECT COUNT(*) AS n FROM telegram_users WHERE last_seen_at >= ?")
+    .get(sinceIso) as { n: number };
+  return Number(row.n ?? 0);
+}
+
 export function countRecentRequests(telegramId: string, sinceIso: string): number {
   const row = getDb()
     .query("SELECT COUNT(*) AS n FROM conversions WHERE telegram_user_id = ? AND created_at >= ?")

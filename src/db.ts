@@ -59,13 +59,15 @@ CREATE TABLE IF NOT EXISTS conversions (
   reused INTEGER NOT NULL DEFAULT 0,
   deduped_from INTEGER,
   latency_ms INTEGER NOT NULL DEFAULT 0,
-  message TEXT
+  message TEXT,
+  account_key TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversions_created ON conversions(created_at);
 CREATE INDEX IF NOT EXISTS idx_conversions_dedupe ON conversions(platform, canonical_key, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_conversions_user ON conversions(telegram_user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_conversions_platform ON conversions(platform, created_at);
+CREATE INDEX IF NOT EXISTS idx_conversions_cache_account ON conversions(platform, canonical_key, account_key, status, created_at);
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -116,7 +118,19 @@ export function initDb(path: string): Database {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
+  migrateDb(db);
   return db;
+}
+
+function migrateDb(database: Database): void {
+  try {
+    const columns = database.query("PRAGMA table_info(conversions)").all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "account_key")) {
+      database.exec("ALTER TABLE conversions ADD COLUMN account_key TEXT");
+    }
+  } catch {
+    // Migração é best-effort; o schema base continua válido.
+  }
 }
 
 export function getDb(): Database {
