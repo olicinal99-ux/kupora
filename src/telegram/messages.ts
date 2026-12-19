@@ -14,7 +14,7 @@ export function formatOutcome(outcome: ConversionOutcome): { html: string; butto
   if (outcome.status === "success" && url) {
     const title = outcome.product?.title ? truncate(outcome.product.title, 140) : `Produto na ${platformLabel}`;
     const price = formatBRL(outcome.product?.price ?? null, outcome.product?.currency ?? "BRL");
-    const lines: string[] = ["✅ <b>Link de afiliado pronto!</b>", "", `📦 <b>${esc(title)}</b>`];
+    const lines: string[] = ["✅ <b>Link pronto!</b>", "", `📦 <b>${esc(title)}</b>`];
     if (price) lines.push(`💰 ${esc(price)}`);
     if (outcome.product?.discountPercent && outcome.product.discountPercent > 0) {
       lines.push(`🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
@@ -23,13 +23,13 @@ export function formatOutcome(outcome: ConversionOutcome): { html: string; butto
     if (shopLine) lines.push(`🛍️ ${esc(shopLine)}`);
     lines.push(`🏪 Loja: <b>${esc(platformLabel)}</b>`);
     if (outcome.reused) lines.push("♻️ Link já gerado recentemente para este produto; reaproveitado para evitar duplicidade.");
-    lines.push("", "🔗 <b>Seu link de afiliado:</b>", esc(url), "", "<i>Contém link de afiliado.</i>");
-    return { html: lines.join("\n"), buttonUrl: url, buttonText: "🔗 Abrir link de afiliado" };
+    lines.push("", "🔗 <b>Seu link:</b>", esc(url));
+    return { html: lines.join("\n"), buttonUrl: url, buttonText: "🔗 Abrir link" };
   }
 
   if (outcome.status === "already_affiliate" && url) {
     const lines = [
-      "🔗 <b>Este link já é um link de afiliado.</b>",
+      "🔗 <b>Este link já está pronto.</b>",
       "",
       esc(outcome.message),
       "",
@@ -50,11 +50,12 @@ export function publicWelcome(isAdmin: boolean): string {
   const lines = [
     "👋 <b>Olá! Eu sou o Kupora.</b>",
     "",
-    "Envie o link de um produto e eu gero o link de afiliado para você.",
+    "Sou um gerador de links de grandes empresas de e-commerce.",
+    "Envie o link de um produto e eu devolvo o link pronto para você.",
     "",
     "✅ Conversão automática ativa: <b>Shopee</b>",
     "🕒 Aguardando credenciais: <b>Amazon</b>",
-    "ℹ️ Mercado Livre e Magalu: sem API pública de afiliados nesta versão. Eu aviso quando o link não puder ser convertido.",
+    "ℹ️ Mercado Livre e Magalu: conversão automática indisponível nesta versão. Eu aviso quando o link não puder ser convertido.",
     "",
     "Não precisa de cadastro nem senha. Basta enviar o link.",
     "",
@@ -70,7 +71,7 @@ export function publicHelp(isAdmin: boolean): string {
     "",
     "1. Copie o link do produto.",
     "2. Envie aqui no chat.",
-    "3. Receba o link de afiliado confirmado pela API da loja.",
+    "3. Receba o link pronto confirmado pela loja.",
     "",
     "<b>Comandos</b>",
     "/start — Iniciar o bot",

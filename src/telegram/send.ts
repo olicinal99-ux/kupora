@@ -17,7 +17,7 @@ export async function sendHtml(
   if (options.replyTo) payload.reply_to_message_id = options.replyTo;
   if (options.buttonUrl) {
     payload.reply_markup = {
-      inline_keyboard: [[{ text: options.buttonText ?? "🔗 Abrir link de afiliado", url: options.buttonUrl }]],
+      inline_keyboard: [[{ text: options.buttonText ?? "🔗 Abrir link", url: options.buttonUrl }]],
     };
   }
   let response = await telegramApi(token, "sendMessage", payload, 15_000);

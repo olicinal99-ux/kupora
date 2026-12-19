@@ -190,7 +190,7 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
         await sendHtml(
           token,
           chatId,
-          "🤖 <b>Sobre o Kupora</b>\n\nO Kupora é um bot que transforma links de produtos em links de afiliado confirmados pela API da loja.\n\nNesta primeira versão, o foco é a conversão individual de links. Busca automática, canal de ofertas e publicação de promoções ficam para a V2.\n\n<i>Links de afiliado podem gerar comissão ao administrador do bot.</i>",
+          "🤖 <b>Sobre o Kupora</b>\n\nO Kupora é um gerador de links de grandes empresas de e-commerce. Envie o link de um produto e ele devolve o link pronto.\n\nBusca automática, canal de ofertas e publicação de promoções ficam para a V2.",
           { replyTo },
         );
         return;
