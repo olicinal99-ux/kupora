@@ -56,6 +56,19 @@ function callPlatform(platform: PlatformId, analysis: UrlAnalysis): Promise<Plat
   return Promise.reject(new IntegrationError("UNSUPPORTED_PLATFORM", "Conversão automática indisponível para esta plataforma."));
 }
 
+/** Identifica a conta dona do link para isolar o cache entre contas diferentes. */
+function accountKeyFor(platform: PlatformId): string | null {
+  if (platform === "shopee") {
+    const values = getIntegrationValues("shopee");
+    return `shopee:${values.appId ?? ""}`;
+  }
+  if (platform === "amazon") {
+    const values = getIntegrationValues("amazon");
+    return `amazon:${values.partnerTag ?? ""}`;
+  }
+  return null;
+}
+
 async function convertWithDedupe(
   platform: PlatformId,
   analysis: UrlAnalysis,
@@ -64,6 +77,7 @@ async function convertWithDedupe(
   startedAt: number,
 ): Promise<ConversionOutcome> {
   const key = analysis.canonicalKey!;
+  const accountKey = base.accountKey ?? accountKeyFor(platform);
   const pending = inflight.get(key);
   if (pending) {
     // Espera a conversão em andamento e tenta reaproveitar o resultado confirmado.
@@ -72,11 +86,11 @@ async function convertWithDedupe(
     } catch {
       // se falhar, tenta a própria conversão
     }
-    const cachedAfterWait = findCachedSuccess(platform, key, startedAt);
+    const cachedAfterWait = findCachedSuccess(platform, key, startedAt, accountKey);
     if (cachedAfterWait) return recordReuse(cachedAfterWait, base, options, startedAt);
   }
 
-  const cached = findCachedSuccess(platform, key, startedAt);
+  const cached = findCachedSuccess(platform, key, startedAt, accountKey);
   if (cached) return recordReuse(cached, base, options, startedAt);
 
   const task = (async (): Promise<ConversionOutcome> => {
@@ -164,6 +178,7 @@ export async function convertLink(rawInput: string, options: ConvertOptions): Pr
   base.platform = analysis.platform;
   base.productId = analysis.productId;
   base.canonicalKey = analysis.canonicalKey;
+  base.accountKey = analysis.platform === "unknown" ? null : accountKeyFor(analysis.platform);
 
   if (analysis.platform === "unknown") {
     return recordOutcome(base, options, startedAt, {
