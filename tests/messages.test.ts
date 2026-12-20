@@ -50,44 +50,86 @@ describe("interpretação de mensagens", () => {
     expect(reply.buttonUrl).toBe("https://s.shopee.com.br/novo");
   });
 
-  test("2. mensagem contendo texto antes do link", async () => {
+  test("2. mensagem contendo texto antes do link não copia o texto original", async () => {
     const text = "Olha esse produto: https://shopee.com.br/product/1/2";
     const results = await processMessageLinks(text, { source: "telegram" }, async () => makeOutcome());
     const reply = buildMessageReply(text, results);
-    expect(reply.html).toContain("Olha esse produto:");
+    expect(reply.html).toContain("Prontinho! Seu link já está convertido. 🛍️");
+    expect(reply.html).toContain("Produto Teste");
     expect(reply.html).toContain("https://s.shopee.com.br/novo");
     expect(reply.html).not.toContain("https://shopee.com.br/product/1/2");
+    expect(reply.html).not.toContain("Olha esse produto:");
   });
 
-  test("3. mensagem contendo texto depois do link", async () => {
+  test("3. mensagem contendo texto depois do link usa o bloco do produto", async () => {
     const text = "https://shopee.com.br/product/1/2 corre que acaba";
     const results = await processMessageLinks(text, { source: "telegram" }, async () => makeOutcome());
     const reply = buildMessageReply(text, results);
-    expect(reply.html).toContain("corre que acaba");
+    expect(reply.html).toContain("Produto Teste");
     expect(reply.html).toContain("https://s.shopee.com.br/novo");
+    expect(reply.html).not.toContain("corre que acaba");
   });
 
-  test("4. mensagem contendo texto antes e depois do link", async () => {
+  test("4. mensagem com texto antes e depois do link não repete o texto", async () => {
     const text = "Corre! https://shopee.com.br/product/1/2 olha isso";
     const results = await processMessageLinks(text, { source: "telegram" }, async () => makeOutcome());
     const reply = buildMessageReply(text, results);
-    expect(reply.html).toContain("Corre!");
-    expect(reply.html).toContain("olha isso");
+    expect(reply.html).toContain("Produto Teste");
     expect(reply.html).toContain("https://s.shopee.com.br/novo");
     expect(reply.html).not.toContain("https://shopee.com.br/product/1/2");
+    expect(reply.html).not.toContain("Corre!");
+    expect(reply.html).not.toContain("olha isso");
   });
 
-  test("5. mensagem com preço, emojis e descrição", async () => {
+  test("5. legenda com preço, emojis e descrição responde com os dados da loja", async () => {
     const text =
       "Confira Mangá Artesanal Boruto Two Blue Vortex em Português por R$60,00 - R$70,00. Encontre na Shopee agora! https://br.shp.ee/YXoE3Pto";
-    const results = await processMessageLinks(text, { source: "telegram" }, async () => makeOutcome());
+    const results = await processMessageLinks(text, { source: "telegram" }, async () =>
+      makeOutcome({
+        product: {
+          title: "Mangá Artesanal Boruto Two Blue Vortex",
+          price: 60,
+          originalPrice: 70,
+          discountPercent: null,
+          currency: "BRL",
+          imageUrl: null,
+          shopName: "Loja Teste",
+        },
+      }),
+    );
     const reply = buildMessageReply(text, results);
     expect(results).toHaveLength(1);
     expect(results[0].link.originalUrl).toBe("https://br.shp.ee/YXoE3Pto");
-    expect(reply.html).toContain("Mangá Artesanal Boruto Two Blue Vortex");
-    expect(reply.html).toContain("R$60,00 - R$70,00");
+    expect(reply.html).toContain("📦 <b>Mangá Artesanal Boruto Two Blue Vortex</b>");
+    expect(reply.html).toContain("💰");
+    expect(reply.html).toContain("Loja Teste • Shopee");
     expect(reply.html).toContain("https://s.shopee.com.br/novo");
     expect(reply.html).not.toContain("br.shp.ee");
+    expect(reply.html).not.toContain("Encontre na Shopee agora!");
+  });
+
+  test("5b. mensagem com dois ou mais links usa blocos organizados", async () => {
+    const text =
+      "Primeiro: https://s.shopee.com.br/abc e segundo: https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM";
+    const results = await processMessageLinks(text, { source: "telegram" }, async (url) => {
+      if (url.includes("shopee")) return makeOutcome();
+      return makeOutcome({
+        ok: false,
+        status: "unavailable",
+        platform: "mercado_livre",
+        affiliateUrl: null,
+        product: null,
+        message: "Conversão automática indisponível para Mercado Livre.",
+      });
+    });
+    const reply = buildMessageReply(text, results);
+    expect(reply.html).toContain("Encontrei 2 links na sua mensagem! 💜");
+    expect(reply.html).toContain("Prontinho! Converti os links que consegui. 🛍️");
+    expect(reply.html).toContain("📦 <b>Produto Teste</b>");
+    expect(reply.html).toContain("<b>1.</b>");
+    expect(reply.html).toContain("<b>2.</b>");
+    expect(reply.html).not.toContain("Primeiro:");
+    expect(reply.html).not.toContain("e segundo:");
   });
 
   test("6. mensagem contendo dois ou mais links, com sucesso e falha", async () => {
@@ -116,7 +158,7 @@ describe("interpretação de mensagens", () => {
     expect(reply.buttonUrl).toBeNull();
   });
 
-  test("6b. link repetido na mensagem é convertido uma só vez e todas as ocorrências são trocadas", async () => {
+  test("6b. link repetido na mensagem é convertido uma só vez e aparece uma vez na resposta", async () => {
     const text = "Veja https://shopee.com.br/product/1/2 e de novo https://shopee.com.br/product/1/2";
     const calls: string[] = [];
     const results = await processMessageLinks(text, { source: "telegram" }, async (url) => {
@@ -126,8 +168,9 @@ describe("interpretação de mensagens", () => {
     const reply = buildMessageReply(text, results);
     expect(calls).toHaveLength(1);
     expect(results).toHaveLength(1);
-    expect(reply.html.match(/https:\/\/s\.shopee\.com\.br\/novo/g)?.length).toBe(2);
+    expect(reply.html.match(/https:\/\/s\.shopee\.com\.br\/novo/g)?.length).toBe(1);
     expect(reply.html).not.toContain("https://shopee.com.br/product/1/2");
+    expect(reply.html).not.toContain("e de novo");
   });
 
   test("6c. falha em um link não interrompe a conversão dos outros", async () => {
@@ -169,8 +212,9 @@ describe("interpretação de mensagens", () => {
       }),
     );
     const reply = buildMessageReply(text, results);
-    expect(reply.html).toContain("Achado:");
     expect(reply.html).toContain("https://meli.la/abc123");
+    expect(reply.html).toContain("Conversão automática indisponível para Mercado Livre.");
+    expect(reply.html).not.toContain("Achado:");
     expect(reply.buttonUrl).toBeNull();
   });
 
@@ -238,9 +282,21 @@ describe("interpretação de mensagens", () => {
     expect(reply.buttonUrl).toBeNull();
   });
 
-  test("texto do usuário é escapado no HTML", async () => {
-    const text = "Oferta <b>imperdível</b> & cia: https://shopee.com.br/product/1/2";
-    const results = await processMessageLinks(text, { source: "telegram" }, async () => makeOutcome());
+  test("título do produto é escapado no HTML", async () => {
+    const text = "Oferta https://shopee.com.br/product/1/2";
+    const results = await processMessageLinks(text, { source: "telegram" }, async () =>
+      makeOutcome({
+        product: {
+          title: "Oferta <b>imperdível</b> & cia",
+          price: 59.9,
+          originalPrice: null,
+          discountPercent: null,
+          currency: "BRL",
+          imageUrl: null,
+          shopName: null,
+        },
+      }),
+    );
     const reply = buildMessageReply(text, results);
     expect(reply.html).toContain("&lt;b&gt;imperdível&lt;/b&gt; &amp; cia");
     expect(reply.html).not.toContain("<b>imperdível</b>");

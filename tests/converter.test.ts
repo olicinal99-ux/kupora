@@ -183,10 +183,12 @@ describe("conversor - caminhos sem chamada externa", () => {
     expect(results[0].outcome?.status).toBe("already_affiliate");
     expect(results[1].outcome?.status).toBe("unavailable");
     const reply = buildMessageReply(text, results);
-    expect(reply.html).toContain("Olha estes achados:");
+    expect(reply.html).toContain("Encontrei 2 links na sua mensagem! 💜");
+    expect(reply.html).toContain("Prontinho! Converti os links que consegui. 🛍️");
     expect(reply.html).toContain("https://s.shopee.com.br/4VfCuPCdiT");
     expect(reply.html).toContain("https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM");
-    expect(reply.html).toContain("corre!");
+    expect(reply.html).not.toContain("Olha estes achados:");
+    expect(reply.html).not.toContain("corre!");
     expect(reply.buttonUrl).toBeNull();
   });
 

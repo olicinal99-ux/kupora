@@ -48,25 +48,25 @@ function formatProductLines(outcome: ConversionOutcome): string[] {
   const platformLabel = PLATFORM_LABELS[outcome.platform] ?? "a loja";
   const lines: string[] = [];
   const title = outcome.product?.title ? truncate(outcome.product.title, 140) : null;
-  if (title) lines.push(`🛍️ <b>${esc(title)}</b>`);
+  if (title) lines.push(`📦 <b>${esc(title)}</b>`);
   const price = formatBRL(outcome.product?.price ?? null, outcome.product?.currency ?? "BRL");
-  if (price) lines.push(`💰 Preço: ${esc(price)}`);
+  if (price) lines.push(`💰 ${esc(price)}`);
   if (outcome.product?.discountPercent && outcome.product.discountPercent > 0) {
     lines.push(`🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
   }
   const shopLine = [outcome.product?.shopName, platformLabel].filter(Boolean).join(" • ");
-  if (shopLine) lines.push(`🏪 Loja: ${esc(shopLine)}`);
+  if (shopLine) lines.push(`🏪 ${esc(shopLine)}`);
   return lines;
 }
 
 function formatConvertedBlock(outcome: ConversionOutcome): string {
   const url = outcome.affiliateUrl!;
   if (outcome.status === "already_affiliate") {
-    return `🔗 <b>Link já pronto:</b>\n${esc(url)}`;
+    return `🔗 <b>Link já estava pronto:</b>\n${esc(url)}`;
   }
   const lines = formatProductLines(outcome);
   if (outcome.reused) lines.push("♻️ Link já gerado recentemente para este produto; reaproveitado para evitar duplicidade.");
-  lines.push(`🔗 <b>Link de afiliado:</b>\n${esc(url)}`);
+  lines.push(`🔗 <b>Seu link:</b>\n${esc(url)}`);
   return lines.join("\n");
 }
 
@@ -77,53 +77,13 @@ function formatFailureBlock(result: MessageLinkResult, includeLink: boolean): st
   return lines.join("\n");
 }
 
-function hasSurroundingText(originalText: string, results: MessageLinkResult[]): boolean {
-  const spans = results
-    .flatMap((result) => result.link.occurrences)
-    .sort((a, b) => a.start - b.start);
-  let rest = "";
-  let cursor = 0;
-  for (const span of spans) {
-    if (span.start < cursor) continue;
-    rest += originalText.slice(cursor, span.start);
-    cursor = span.end;
-  }
-  rest += originalText.slice(cursor);
-  return /[\p{L}\p{N}]/u.test(rest);
-}
-
-/** Mantém o texto original e troca cada endereço pelo link convertido quando possível. */
-function replaceLinksInText(originalText: string, results: MessageLinkResult[]): string {
-  const spans = results
-    .flatMap((result) => {
-      const outcome = convertedOutcome(result.outcome);
-      return result.link.occurrences.map((occurrence) => ({
-        start: occurrence.start,
-        end: occurrence.end,
-        replacement: outcome ? outcome.affiliateUrl! : originalText.slice(occurrence.start, occurrence.end),
-      }));
-    })
-    .sort((a, b) => a.start - b.start);
-
-  let out = "";
-  let cursor = 0;
-  for (const span of spans) {
-    if (span.start < cursor) continue;
-    out += esc(originalText.slice(cursor, span.start));
-    out += esc(span.replacement);
-    cursor = span.end;
-  }
-  out += esc(originalText.slice(cursor));
-  return out;
-}
-
 /**
  * Monta a resposta do bot para uma mensagem recebida.
  * - Sem links: pede um link.
- * - Com texto ao redor: preserva o texto e substitui apenas os endereços.
- * - Só links: mostra cada resultado com os dados confirmados pela loja.
+ * - Com links: mostra um bloco organizado por produto, com os dados confirmados pela loja.
+ *   A mensagem original não é copiada.
  */
-export function buildMessageReply(originalText: string, results: MessageLinkResult[]): MessageReply {
+export function buildMessageReply(_originalText: string, results: MessageLinkResult[]): MessageReply {
   if (!results.length) return { html: NO_LINK_MESSAGE, buttonUrl: null };
 
   const converted = results.filter(isConverted);
@@ -140,22 +100,10 @@ export function buildMessageReply(originalText: string, results: MessageLinkResu
     headline = results.length === 1 ? "Prontinho! Seu link já está convertido. 🛍️" : "Prontinho! Converti os links que consegui. 🛍️";
   }
 
-  if (hasSurroundingText(originalText, results)) {
-    const parts: string[] = [];
-    if (intro) parts.push(intro);
-    if (headline) parts.push(headline);
-    parts.push(replaceLinksInText(originalText, results));
-    if (failed.length) {
-      parts.push(failed.map((result) => `⚠️ ${formatFailureBlock(result, true)}`).join("\n\n"));
-    }
-    return { html: parts.join("\n\n"), buttonUrl };
-  }
-
   const blocks = results.map((result) => {
     const outcome = convertedOutcome(result.outcome);
     if (outcome) return formatConvertedBlock(outcome);
-    const includeLink = results.length > 1;
-    return formatFailureBlock(result, includeLink);
+    return formatFailureBlock(result, true);
   });
 
   const parts: string[] = [];
@@ -241,7 +189,7 @@ export function publicHelp(isAdmin: boolean): string {
     "2. Envie aqui no chat, como texto ou na legenda de uma foto, vídeo ou documento.",
     "3. Receba o link pronto confirmado pela loja.",
     "",
-    "Você pode enviar vários links na mesma mensagem. O Kupora preserva o texto e a descrição.",
+    "Você pode enviar vários links na mesma mensagem. Eu respondo com os dados do produto e o link pronto.",
     "",
     "<b>Comandos</b>",
     "/start — Iniciar o bot",
