@@ -12,7 +12,7 @@ Requisitos: Bun 1.4.2 ou superior. O projeto não tem dependências npm.
 cp .env.example .env   # preencha as variáveis; nunca versione o .env
 bun install
 bun run start          # inicia o bot e o health check (http://127.0.0.1:8787/healthz com .env de exemplo)
-bun test               # 42 testes unitários (não fazem chamadas externas)
+bun test               # 78 testes unitários (não fazem chamadas externas)
 bun run build:check    # verificação de build de src/main.ts
 ```
 
@@ -62,14 +62,16 @@ O repositório já contém `render.yaml` e `.bun-version` (`1.4.2`). O deploy us
 | **Amazon** | **Aguardando credenciais** | Módulo escrito para a Amazon Creators API (sucessora da PA-API 5.0, descontinuada), com OAuth2 client credentials, `getItems`, validação de `detailPageURL` e `tag`. Ainda não foi testado ao vivo porque não há Client ID, Client Secret nem Partner Tag. |
 | **Magalu** | **Limitado** | Não há API pública de afiliados confirmada. Links de vitrine (`magazinevoce.com.br`) e `onelink.me` são reconhecidos como já afiliados e preservados. Links comuns do site não são convertidos. |
 
-Links já afiliados são preservados. Encurtadores conhecidos (`meli.la`, `amzn.to`, `amzn.eu`, `a.co`, `br.shp.ee`, `shp.ee`, `shope.ee`) são resolvidos com validação de cada salto contra endereços internos (SSRF). Produtos iguais dentro da janela de deduplicação (padrão: 24 h) reaproveitam o link confirmado sem nova chamada às APIs. Lojas desconhecidas não são convertidas.
+Links já afiliados são preservados. Encurtadores conhecidos (`meli.la`, `amzn.to`, `amzn.eu`, `a.co`, `br.shp.ee`, `shp.ee`, `shope.ee`) são resolvidos com validação de cada salto contra endereços internos (SSRF). Produtos iguais dentro da janela de deduplicação (padrão: 24 h) reaproveitam o link confirmado sem nova chamada às APIs, respeitando a conta configurada. Lojas desconhecidas não são convertidas.
 
 ### Telegram e MCP
 
 A conexão MCP do Telegram disponível no Freebuff foi consultada: `getMe` confirmou `@kupora_bot` (ID `9122746517`). Porém, o MCP atende às ferramentas do assistente e não entrega atualizações recebidas a um servidor rodando 24 h. Por isso o worker contínuo usa diretamente a Bot API com o token do @BotFather, salvo cifrado no SQLite. **Sem esse token, o health check responde, mas o bot não responde a mensagens.**
 
-Comandos de usuário: `/start`, `/help`, `/sobre`, `/suporte`, `/id`.
-Comandos administrativos (somente IDs autorizados): `/status`, `/link`, `/marketplaces`, `/config`, `/pausar`, `/retomar`, `/historico`, `/estatisticas`, `/testar`. `/oferta` e `/buscar` apenas informam que o recurso é da V2; nada é publicado.
+O bot aceita links no texto ou na legenda de fotos, vídeos, documentos e álbuns. A mídia nunca é baixada nem reenviada: só o texto é lido e a resposta é só texto.
+
+Comandos de usuário: `/start`, `/ajuda`, `/historico`, `/estatisticas`, `/limparhistorico`, `/marketplaces`, `/cancelar`, `/sobre`, `/suporte`, `/id`. O histórico e as estatísticas mostram somente os dados do próprio usuário; `/limparhistorico confirmar` apaga o histórico dele.
+Comandos administrativos (somente IDs autorizados): `/admin`, `/stats`, `/users`, `/health`, `/marketplace_status`, `/status`, `/link`, `/config`, `/pausar`, `/retomar`, `/testar`. `/oferta` e `/buscar` apenas informam que o recurso é da V2; nada é publicado.
 
 ## OAuth 2.0 do Mercado Livre
 
@@ -117,6 +119,9 @@ src/
   telegram/
     api.ts                   Cliente da Bot API
     bot.ts                   Polling contínuo, comandos, respostas e limites
+    message-content.ts       Leitura de texto, legendas e entidades
+    messages.ts              Textos e respostas do bot e do painel admin
+    handlers.ts              Comandos, protegidos e processamento de links
 tests/                       Testes unitários
 render.yaml                  Blueprint do Render (Web Service gratuito, runtime Bun)
 .bun-version                 Versão do Bun usada pelo Render e pelo desenvolvimento
