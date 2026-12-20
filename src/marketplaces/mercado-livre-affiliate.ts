@@ -82,6 +82,12 @@ export function parseAffiliateCookies(rawJson: string): AffiliateCookie[] {
       "Os cookies do Mercado Livre Afiliados estão em formato inválido. Use uma lista JSON de cookies com name e value em ML_AFFILIATE_COOKIES_JSON.",
     );
   }
+  if (list.length === 0) {
+    throw new IntegrationError(
+      "ML_AFFILIATE_NOT_CONFIGURED",
+      "Mercado Livre ainda não está configurado. Configure ML_AFFILIATE_TAG e ML_AFFILIATE_COOKIES_JSON no Render.",
+    );
+  }
   const cookies: AffiliateCookie[] = [];
   const seen = new Set<string>();
   for (const item of list.slice(0, 300)) {
@@ -137,7 +143,7 @@ function classifyProviderError(error: unknown): IntegrationError {
       "O Mercado Livre não retornou um link de afiliado válido. Nenhum link foi gerado; tente novamente.",
     );
   }
-  const statusMatch = message.match(/affiliate URL:\s*(\d{3})/i);
+  const statusMatch = message.match(/affiliate URL:\s*(\d{3})\b/i);
   const status = statusMatch ? Number(statusMatch[1]) : 0;
   if (status === 401 || status === 403 || /unauthori[sz]ed|forbidden|login|sess[aã]o|csrf/i.test(message)) {
     return new IntegrationError(

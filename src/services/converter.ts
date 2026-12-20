@@ -124,7 +124,8 @@ async function convertWithDedupe(
       });
     } catch (error) {
       const info = classifyError(error);
-      logEvent("warn", "converter", `Falha ao converter: ${info.code}`, {
+      const safeDetail = info.technical ? redact(info.technical).replace(/[\r\n]+/g, " ").slice(0, 120) : "";
+      logEvent("warn", "converter", `Falha ao converter: ${info.code}${safeDetail ? ` (${safeDetail})` : ""}`, {
         platform,
         code: info.code,
         detail: info.technical ? redact(info.technical).slice(0, 500) : undefined,

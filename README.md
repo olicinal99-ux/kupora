@@ -51,7 +51,7 @@ O repositório já contém `render.yaml` e `.bun-version` (`1.4.2`). O deploy us
 
 ### Importante sobre o plano gratuito do Render
 
-- **Spindown:** um Web Service gratuito é suspenso após 15 minutos sem tráfego HTTP de entrada. Com o bot em polling, isso para as respostas do Telegram. Para manter o bot ativo, crie um monitor gratuito (UptimeRobot, cron-job.org etc.) fazendo `GET` em `https://<seu-servico>.onrender.com/healthz` a cada 5–10 minutos. O plano pago sempre ativo também evita o spindown.
+- **Spindown:** um Web Service gratuito é suspenso após 15 minutos sem tráfego HTTP de entrada. Com o bot em polling, isso para as respostas do Telegram (o polling é tráfego de saída e não conta). O repositório inclui `.github/workflows/keepalive.yml`, que faz `GET` em `/health` a cada 5 minutos pelo GitHub Actions. Para maior confiabilidade, use também um monitor gratuito (cron-job.org, UptimeRobot etc.) apontando para `https://kupora-bot.onrender.com/health`. O plano pago sempre ativo também evita o spindown.
 - **Armazenamento:** o disco do plano gratuito é temporário. O SQLite (`data/kupora.sqlite`) é perdido em restart, redeploy ou spindown. As credenciais vêm das variáveis de ambiente, então o bot volta configurado; histórico e estatísticas recomeçam. Para persistir o SQLite, use um plano pago com Persistent Disk montado, por exemplo, em `/var/data`, e defina `DATA_DIR=/var/data`.
 - **Segredos:** nunca coloque token, App Secret ou chave mestra no Git. Configure-os apenas em **Environment** no Render ou no `.env` local (que está no `.gitignore`).
 
