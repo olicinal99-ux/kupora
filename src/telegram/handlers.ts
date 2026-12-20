@@ -1,6 +1,7 @@
 import { escapeHtml as esc, truncate } from "../format";
 import { listPublicIntegrations, testIntegration } from "../services/integrations";
 import { convertLink } from "../services/converter";
+import { ML_WORKING_ANNOUNCEMENT, broadcastToUsers } from "../services/broadcast";
 import { groupMessageLinks, processMessageLinks } from "../services/message-flow";
 import { getRuntimeSettings, isTelegramAdmin, setPaused } from "../settings";
 import { countActiveUsers, countRecentRequests, countUsers, upsertTelegramUser } from "../services/users";
@@ -106,6 +107,16 @@ async function handleAdminCommand(
       await sendHtml(token, chatId, "▶️ <b>Atendimento retomado.</b>\n\nO Kupora voltou a processar links.", { replyTo });
       return;
     }
+    case "avisar": {
+      try {
+        const result = await broadcastToUsers(ML_WORKING_ANNOUNCEMENT);
+        const extra = result.failed ? ` Falhas: ${result.failed}.` : "";
+        await sendHtml(token, chatId, `📣 Aviso enviado para ${result.sent} de ${result.total} usuário(s).${extra}`, { replyTo });
+      } catch {
+        await sendHtml(token, chatId, "Não foi possível enviar o aviso agora. Confira o token do Telegram.", { replyTo });
+      }
+      return;
+    }
     case "testar": {
       const ids = ["shopee", "amazon", "mercado_livre", "magalu", "telegram"] as const;
       const lines = ["🔎 <b>Teste de integrações</b>", ""];
@@ -142,6 +153,7 @@ const ADMIN_COMMANDS = new Set([
   "pausar",
   "retomar",
   "testar",
+  "avisar",
   "admin",
   "stats",
   "users",

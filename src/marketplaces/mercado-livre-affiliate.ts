@@ -110,6 +110,19 @@ export function parseAffiliateCookies(rawJson: string): AffiliateCookie[] {
   return cookies;
 }
 
+/** Se a URL for a página de verificação de conta do Mercado Livre, devolve o destino real do parâmetro go. */
+function unwrapAccountVerification(url: URL): URL | null {
+  if (!isMercadoLivreHost(cleanHostname(url.hostname))) return null;
+  if (!/account-verification/i.test(url.pathname)) return null;
+  const target = url.searchParams.get("go");
+  if (!target) return null;
+  const parsedTarget = parseHttpUrl(target);
+  if (!parsedTarget) return null;
+  const host = cleanHostname(parsedTarget.hostname);
+  if (!isMercadoLivreHost(host) || hostMatches(host, "meli.la")) return null;
+  return parsedTarget;
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -222,14 +235,16 @@ export async function createMercadoLivreAffiliateLink(
         "O link curto do Mercado Livre não levou a um endereço válido. Envie o link completo do produto.",
       );
     }
-    inputHost = cleanHostname(parsedExpanded.hostname);
+    // O meli.la pode cair em /gz/account-verification?go=<destino>. Usa o destino real do parâmetro go.
+    const unwrapped = unwrapAccountVerification(parsedExpanded) ?? parsedExpanded;
+    inputHost = cleanHostname(unwrapped.hostname);
     if (!isMercadoLivreHost(inputHost) || hostMatches(inputHost, "meli.la")) {
       throw new IntegrationError(
         "ML_AFFILIATE_SHORT_LINK",
         "O link curto do Mercado Livre não levou a uma página de produto. Envie o link completo do produto.",
       );
     }
-    productUrl = parsedExpanded.toString();
+    productUrl = unwrapped.toString();
   }
 
   const factory =

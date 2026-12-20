@@ -52,7 +52,7 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(left, right);
 }
 
-function checkAdminAuthorization(request: Request, url: URL): Response | null {
+export function checkAdminAuthorization(request: Request, url: URL): Response | null {
   const expected = env("KUPORA_ADMIN_TOKEN");
   if (!expected) {
     return jsonResponse({ ok: false, error: "admin_token_not_configured" }, 503);

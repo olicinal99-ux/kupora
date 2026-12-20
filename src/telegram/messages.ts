@@ -165,20 +165,33 @@ export function formatOutcome(outcome: ConversionOutcome): { html: string; butto
 }
 
 export function publicWelcome(isAdmin: boolean): string {
+  const ready = new Set(
+    listPublicIntegrations()
+      .filter((item) => item.readyForConversion)
+      .map((item) => item.id),
+  );
+  const automatic: string[] = [];
+  if (ready.has("shopee")) automatic.push("Shopee");
+  if (ready.has("mercado_livre")) automatic.push("Mercado Livre");
+  const waiting: string[] = [];
+  if (!ready.has("amazon")) waiting.push("Amazon");
+  if (!ready.has("mercado_livre")) waiting.push("Mercado Livre");
   const lines = [
     "👋 <b>Olá! Eu sou o Kupora.</b>",
     "",
     "Sou um gerador de links de grandes empresas de e-commerce.",
     "Envie o link de um produto e eu devolvo o link pronto para você.",
     "",
-    "✅ Conversão automática: <b>Shopee</b>",
-    "🕒 Aguardando credenciais: <b>Amazon</b> e <b>Mercado Livre</b> (quando configurado, usa o Mercado Livre Afiliados).",
+    `✅ Conversão automática: <b>${automatic.length ? automatic.join(" e ") : "nenhuma no momento"}</b>`,
+  ];
+  if (waiting.length) lines.push(`🕒 Aguardando credenciais: <b>${waiting.join(" e ")}</b>.`);
+  lines.push(
     "ℹ️ Magalu: links de vitrine são reconhecidos; links comuns não são convertidos.",
     "",
     "Pode enviar link no texto, em foto, vídeo ou documento com legenda. Não precisa de cadastro nem senha.",
     "",
     "Use /ajuda para ver os comandos.",
-  ];
+  );
   if (isAdmin) lines.push("", "🔐 Você é administrador autorizado. Os comandos administrativos aparecem em /ajuda.");
   return lines.join("\n");
 }
@@ -220,6 +233,7 @@ export function publicHelp(isAdmin: boolean): string {
       "/pausar — Pausar o atendimento a usuários",
       "/retomar — Retomar o atendimento",
       "/testar — Testar integrações",
+      "/avisar — Avisar todos os usuários sobre o Mercado Livre",
       "/oferta e /buscar — Reservados para a V2 (canal de ofertas)",
     );
   }

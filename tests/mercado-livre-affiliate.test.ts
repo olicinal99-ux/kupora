@@ -96,6 +96,27 @@ describe("Mercado Livre Afiliados - geração de link", () => {
     expect(result).toBe("https://meli.la/afiliado456");
   });
 
+  test("link meli.la que cai em account-verification usa o destino real do parâmetro go", async () => {
+    let received = "";
+    const result = await createMercadoLivreAffiliateLink(
+      { tag: "minha-tag", cookiesJson: COOKIES },
+      "https://meli.la/26B2Mov",
+      {
+        timeoutMs: 1000,
+        resolveShort: async () =>
+          "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fwww.mercadolivre.com.br%2Fup%2FMLBU2260844332%3Fmatt_tool%3D38524122%26pdp_filters%3Ditem_id%253AMLB4051231196&tid=abc",
+        providerFactory: () => ({
+          async createAffiliateUrl(url: string) {
+            received = url;
+            return "https://meli.la/1EGS9Jd";
+          },
+        }),
+      },
+    );
+    expect(received).toBe("https://www.mercadolivre.com.br/up/MLBU2260844332?matt_tool=38524122&pdp_filters=item_id%3AMLB4051231196");
+    expect(result).toBe("https://meli.la/1EGS9Jd");
+  });
+
   test("link curto que não leva ao Mercado Livre é rejeitado", async () => {
     await expect(
       createMercadoLivreAffiliateLink(

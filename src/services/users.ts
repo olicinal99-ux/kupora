@@ -70,6 +70,13 @@ export function setUserBlocked(telegramId: string, blocked: boolean): TelegramUs
   return getUser(id)!;
 }
 
+export function listBroadcastRecipients(): string[] {
+  const rows = getDb()
+    .query("SELECT telegram_id FROM telegram_users WHERE blocked = 0 ORDER BY last_seen_at DESC")
+    .all() as Array<{ telegram_id: string }>;
+  return rows.map((row) => String(row.telegram_id));
+}
+
 export function countUsers(): { total: number; blocked: number } {
   const row = getDb().query("SELECT COUNT(*) AS total, COALESCE(SUM(blocked), 0) AS blocked FROM telegram_users").get() as {
     total: number;

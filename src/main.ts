@@ -5,7 +5,8 @@ import { logEvent, redact } from "./logger";
 import { ensureIntegrationsSeeded, syncIntegrationsFromEnv } from "./services/integrations";
 import { getBotStatus, startTelegramBot, stopTelegramBot } from "./telegram/bot";
 import { startMercadoLivreTokenRefresh } from "./services/mercado-livre-oauth";
-import { handleMercadoLivreOAuthRequest } from "./services/mercado-livre-oauth-routes";
+import { checkAdminAuthorization, handleMercadoLivreOAuthRequest } from "./services/mercado-livre-oauth-routes";
+import { ML_WORKING_ANNOUNCEMENT, broadcastToUsers } from "./services/broadcast";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -74,6 +75,16 @@ export async function startBotService(options: { port?: number; hostname?: strin
       }
       if (request.method === "GET" && (url.pathname === "/healthz" || url.pathname === "/")) {
         return healthResponse();
+      }
+      if (request.method === "POST" && url.pathname === "/admin/avisar") {
+        const denied = checkAdminAuthorization(request, url);
+        if (denied) return denied;
+        try {
+          const result = await broadcastToUsers(ML_WORKING_ANNOUNCEMENT);
+          return json({ ok: true, ...result });
+        } catch {
+          return json({ ok: false, error: "telegram_not_configured" }, 503);
+        }
       }
       const oauthResponse = await handleMercadoLivreOAuthRequest(request, url);
       if (oauthResponse) return oauthResponse;
