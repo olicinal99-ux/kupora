@@ -3,21 +3,39 @@ import { listPublicIntegrations, testIntegration } from "../services/integration
 import { convertLink } from "../services/converter";
 import { groupMessageLinks, processMessageLinks } from "../services/message-flow";
 import { getRuntimeSettings, isTelegramAdmin, setPaused } from "../settings";
-import { countRecentRequests, upsertTelegramUser } from "../services/users";
-import { getStats, listConversions } from "../services/stats";
+import { countActiveUsers, countRecentRequests, countUsers, upsertTelegramUser } from "../services/users";
+import {
+  clearUserHistory,
+  getAdminOverview,
+  getStats,
+  getUserStats,
+  listConversions,
+  listUserConversions,
+} from "../services/stats";
 import { extractFirstUrl } from "../urls";
 import { logEvent } from "../logger";
 import { sendHtml } from "./send";
+import { buildMessageText } from "./message-content";
 import {
   NO_LINK_MESSAGE,
   adminConfigText,
+  adminHealthText,
+  adminMarketplaceStatusText,
+  adminMenuText,
+  adminStatsText,
   adminStatusText,
+  adminUsersText,
   buildMessageReply,
   formatOutcome,
   publicHelp,
+  publicMarketplacesText,
   publicWelcome,
+  userHistoryText,
+  userStatsText,
 } from "./messages";
 import type { BotStatus } from "./types";
+
+const MAX_LINKS_PER_MESSAGE = 15;
 
 async function handleAdminCommand(
   token: string,
@@ -32,6 +50,28 @@ async function handleAdminCommand(
     case "status":
       await sendHtml(token, chatId, adminStatusText(getStatus()), { replyTo });
       return;
+    case "admin": {
+      const overview = getAdminOverview();
+      const users = countUsers();
+      const active7d = countActiveUsers(new Date(Date.now() - 7 * 86_400_000).toISOString());
+      await sendHtml(token, chatId, adminMenuText(getStatus(), overview, { ...users, active7d }), { replyTo });
+      return;
+    }
+    case "stats":
+      await sendHtml(token, chatId, adminStatsText(getAdminOverview()), { replyTo });
+      return;
+    case "users": {
+      const users = countUsers();
+      const active7d = countActiveUsers(new Date(Date.now() - 7 * 86_400_000).toISOString());
+      await sendHtml(token, chatId, adminUsersText({ ...users, active7d }), { replyTo });
+      return;
+    }
+    case "health":
+      await sendHtml(token, chatId, adminHealthText(getStatus()), { replyTo });
+      return;
+    case "marketplace_status":
+      await sendHtml(token, chatId, adminMarketplaceStatusText(), { replyTo });
+      return;
     case "link": {
       const url = extractFirstUrl(rest);
       if (!url) {
@@ -41,18 +81,6 @@ async function handleAdminCommand(
       const outcome = await convertLink(url, { source: "telegram", telegramUserId: userId, chatId });
       const formatted = formatOutcome(outcome);
       await sendHtml(token, chatId, formatted.html, { replyTo, buttonUrl: formatted.buttonUrl, buttonText: formatted.buttonText });
-      return;
-    }
-    case "marketplaces": {
-      const integrations = listPublicIntegrations().filter((item) => item.kind === "marketplace");
-      const lines = ["🛒 <b>Marketplaces</b>", ""];
-      for (const item of integrations) {
-        lines.push(`<b>${esc(item.name)}</b> — ${esc(item.statusLabel)}`);
-        const detail = item.limitation || item.statusMessage;
-        if (detail) lines.push(`<i>${esc(truncate(detail, 260))}</i>`);
-        lines.push("");
-      }
-      await sendHtml(token, chatId, lines.join("\n").trim(), { replyTo });
       return;
     }
     case "config":
@@ -78,43 +106,6 @@ async function handleAdminCommand(
       await sendHtml(token, chatId, "▶️ <b>Atendimento retomado.</b>\n\nO Kupora voltou a processar links.", { replyTo });
       return;
     }
-    case "historico": {
-      const history = listConversions({ limit: 5 });
-      if (!history.items.length) {
-        await sendHtml(token, chatId, "🗂️ Ainda não há conversões registradas.", { replyTo });
-        return;
-      }
-      const lines = ["🗂️ <b>Últimas conversões</b>", ""];
-      for (const item of history.items) {
-        const when = new Date(item.createdAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-        const title = item.productTitle ? truncate(item.productTitle, 46) : truncate(item.inputUrl, 46);
-        lines.push(`<b>#${item.id}</b> • ${when} • ${esc(item.platformLabel)} • ${esc(item.statusLabel)}`);
-        lines.push(esc(title));
-        if (item.affiliateUrl) lines.push(esc(item.affiliateUrl));
-        lines.push("");
-      }
-      lines.push("<i>Este é um resumo das últimas conversões registradas no servidor.</i>");
-      await sendHtml(token, chatId, lines.join("\n"), { replyTo });
-      return;
-    }
-    case "estatisticas": {
-      const week = getStats(7);
-      const month = getStats(30);
-      const lines = ["📈 <b>Estatísticas do Kupora</b>", ""];
-      for (const [label, stats] of [["Últimos 7 dias", week], ["Últimos 30 dias", month]] as const) {
-        lines.push(`<b>${label}</b>`);
-        lines.push(`Pedidos: ${stats.totals.requests} • Links novos: ${stats.totals.uniqueSuccess} • Reaproveitados: ${stats.totals.reused}`);
-        lines.push(`Já afiliados: ${stats.totals.alreadyAffiliate} • Falhas: ${stats.totals.failed} • Indisponíveis: ${stats.totals.unavailable}`);
-        lines.push(`Taxa de sucesso: ${stats.totals.successRate === null ? "—" : `${stats.totals.successRate}%`}`);
-        if (stats.platforms.length) {
-          lines.push(stats.platforms.map((p) => `${esc(p.label)}: ${p.requests} pedido(s), ${p.uniqueSuccess} novo(s)`).join(" • "));
-        }
-        lines.push("");
-      }
-      lines.push("<i>Cliques e vendas não são coletados nesta versão. Não confunda cliques com vendas.</i>");
-      await sendHtml(token, chatId, lines.join("\n"), { replyTo });
-      return;
-    }
     case "testar": {
       const ids = ["shopee", "amazon", "mercado_livre", "magalu", "telegram"] as const;
       const lines = ["🔎 <b>Teste de integrações</b>", ""];
@@ -138,7 +129,7 @@ async function handleAdminCommand(
       );
       return;
     default:
-      await sendHtml(token, chatId, "Comando administrativo não reconhecido. Use /help.", { replyTo });
+      await sendHtml(token, chatId, "Comando administrativo não reconhecido. Use /ajuda.", { replyTo });
   }
 }
 
@@ -147,13 +138,15 @@ const ADMIN_COMMANDS = new Set([
   "oferta",
   "link",
   "buscar",
-  "marketplaces",
   "config",
   "pausar",
   "retomar",
-  "historico",
-  "estatisticas",
   "testar",
+  "admin",
+  "stats",
+  "users",
+  "health",
+  "marketplace_status",
 ]);
 
 export async function handleUpdate(update: any, token: string, getStatus: () => BotStatus): Promise<void> {
@@ -162,7 +155,9 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
   const chatId = String(message.chat.id);
   const userId = String(message.from.id);
   const replyTo = typeof message.message_id === "number" ? message.message_id : undefined;
-  const text = typeof message.text === "string" ? message.text.trim() : "";
+  const rawText = typeof message.text === "string" ? message.text.trim() : "";
+  const content = buildMessageText(message);
+  const text = content.text;
   const user = upsertTelegramUser(message.from);
   if (!text) return;
 
@@ -175,10 +170,10 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
 
   let command: string | null = null;
   let rest = "";
-  if (text.startsWith("/")) {
-    const firstLine = text.split(/\s+/)[0];
+  if (rawText.startsWith("/")) {
+    const firstLine = rawText.split(/\s+/)[0];
     command = firstLine.split("@")[0].toLowerCase();
-    rest = text.slice(firstLine.length).trim();
+    rest = rawText.slice(firstLine.length).trim();
   }
 
   if (command) {
@@ -187,6 +182,7 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
         await sendHtml(token, chatId, publicWelcome(isAdmin), { replyTo });
         return;
       case "/help":
+      case "/ajuda":
         await sendHtml(token, chatId, publicHelp(isAdmin), { replyTo });
         return;
       case "/sobre":
@@ -213,6 +209,32 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
           { replyTo },
         );
         return;
+      case "/cancelar":
+        await sendHtml(token, chatId, "Não há nenhuma operação em andamento para cancelar. Envie um link quando quiser converter.", { replyTo });
+        return;
+      case "/historico":
+        await sendHtml(token, chatId, userHistoryText(listUserConversions(userId, 8)), { replyTo });
+        return;
+      case "/estatisticas":
+        await sendHtml(token, chatId, userStatsText(getUserStats(userId)), { replyTo });
+        return;
+      case "/limparhistorico": {
+        if (rest.toLowerCase() === "confirmar") {
+          const removed = clearUserHistory(userId);
+          await sendHtml(token, chatId, `🗑️ Seu histórico foi apagado (${removed} registro(s) removido(s)).`, { replyTo });
+          return;
+        }
+        await sendHtml(
+          token,
+          chatId,
+          "🗑️ Isso vai apagar todo o seu histórico de conversões.\n\nPara confirmar, envie <code>/limparhistorico confirmar</code>.",
+          { replyTo },
+        );
+        return;
+      }
+      case "/marketplaces":
+        await sendHtml(token, chatId, publicMarketplacesText(), { replyTo });
+        return;
       default:
         break;
     }
@@ -225,12 +247,22 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
       await handleAdminCommand(token, chatId, userId, command.slice(1), rest, replyTo ?? 0, getStatus);
       return;
     }
-    await sendHtml(token, chatId, "Comando não reconhecido. Use /help para ver os comandos disponíveis.", { replyTo });
+    await sendHtml(token, chatId, "Comando não reconhecido. Use /ajuda para ver os comandos disponíveis.", { replyTo });
     return;
   }
 
-  if (groupMessageLinks(text).length === 0) {
+  const links = groupMessageLinks(text);
+  if (links.length === 0) {
     await sendHtml(token, chatId, NO_LINK_MESSAGE, { replyTo });
+    return;
+  }
+  if (links.length > MAX_LINKS_PER_MESSAGE) {
+    await sendHtml(
+      token,
+      chatId,
+      `⚠️ Encontrei ${links.length} links nesta mensagem. Envie até ${MAX_LINKS_PER_MESSAGE} links por vez.`,
+      { replyTo },
+    );
     return;
   }
 
