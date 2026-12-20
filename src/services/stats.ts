@@ -226,3 +226,132 @@ export function getLastConversionForAdmin(): ConversionRecord | null {
   const row = getDb().query("SELECT * FROM conversions ORDER BY id DESC LIMIT 1").get();
   return row ? mapConversion(row) : null;
 }
+
+/** Histórico de conversões de um único usuário do Telegram. */
+export function listUserConversions(telegramId: string, limit = 10): ConversionRecord[] {
+  const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  const rows = getDb()
+    .query("SELECT * FROM conversions WHERE telegram_user_id = ? ORDER BY id DESC LIMIT ?")
+    .all(String(telegramId), safeLimit);
+  return rows.map(mapConversion);
+}
+
+export interface UserStats {
+  total: number;
+  converted: number;
+  success: number;
+  alreadyAffiliate: number;
+  failed: number;
+  reused: number;
+  byPlatform: Array<{ id: PlatformId | "unknown"; label: string; count: number }>;
+}
+
+/** Resumo pessoal: nunca mistura dados de outros usuários. */
+export function getUserStats(telegramId: string): UserStats {
+  const rows = getDb()
+    .query("SELECT platform, status, reused FROM conversions WHERE telegram_user_id = ?")
+    .all(String(telegramId)) as Array<{ platform: string; status: string; reused: number }>;
+  const byPlatform = new Map<string, number>();
+  let success = 0;
+  let alreadyAffiliate = 0;
+  let failed = 0;
+  let reused = 0;
+  for (const row of rows) {
+    if (row.reused) reused += 1;
+    if (row.status === "success") {
+      success += 1;
+      const key = row.platform in PLATFORM_LABELS ? row.platform : "unknown";
+      byPlatform.set(key, (byPlatform.get(key) ?? 0) + 1);
+    } else if (row.status === "already_affiliate") {
+      alreadyAffiliate += 1;
+      const key = row.platform in PLATFORM_LABELS ? row.platform : "unknown";
+      byPlatform.set(key, (byPlatform.get(key) ?? 0) + 1);
+    } else if (["error", "not_found", "invalid"].includes(row.status)) {
+      failed += 1;
+    }
+  }
+  return {
+    total: rows.length,
+    converted: success + alreadyAffiliate,
+    success,
+    alreadyAffiliate,
+    failed,
+    reused,
+    byPlatform: [...byPlatform.entries()]
+      .map(([id, count]) => ({
+        id: id as PlatformId | "unknown",
+        label: PLATFORM_LABELS[id as PlatformId | "unknown"] ?? id,
+        count,
+      }))
+      .sort((a, b) => b.count - a.count),
+  };
+}
+
+/** Apaga somente o histórico do próprio usuário. Retorna quantos registros foram removidos. */
+export function clearUserHistory(telegramId: string): number {
+  const id = String(telegramId);
+  const result = getDb().query("DELETE FROM conversions WHERE telegram_user_id = ?").run(id);
+  getDb().query("UPDATE telegram_users SET conversions = 0 WHERE telegram_id = ?").run(id);
+  return Number(result.changes ?? 0);
+}
+
+export interface AdminOverview {
+  total: number;
+  converted: number;
+  generated: number;
+  alreadyAffiliate: number;
+  reused: number;
+  failed: number;
+  unavailable: number;
+  byPlatform: Array<{ id: PlatformId | "unknown"; label: string; total: number; converted: number; failed: number }>;
+  recent: ConversionRecord[];
+}
+
+/** Visão geral para o painel administrativo. Nunca inclui credenciais nem tokens. */
+export function getAdminOverview(): AdminOverview {
+  const db = getDb();
+  const totals = db
+    .query(
+      `SELECT
+         COUNT(*) AS total,
+         SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success,
+         SUM(CASE WHEN status = 'already_affiliate' THEN 1 ELSE 0 END) AS already_affiliate,
+         SUM(CASE WHEN reused = 1 THEN 1 ELSE 0 END) AS reused,
+         SUM(CASE WHEN status IN ('error','not_found','invalid') THEN 1 ELSE 0 END) AS failed,
+         SUM(CASE WHEN status IN ('unavailable','not_configured','unsupported') THEN 1 ELSE 0 END) AS unavailable
+       FROM conversions`,
+    )
+    .get() as Record<string, unknown>;
+  const platformRows = db
+    .query(
+      `SELECT platform,
+              COUNT(*) AS total,
+              SUM(CASE WHEN status IN ('success','already_affiliate') THEN 1 ELSE 0 END) AS converted,
+              SUM(CASE WHEN status IN ('error','not_found','invalid') THEN 1 ELSE 0 END) AS failed
+         FROM conversions GROUP BY platform ORDER BY total DESC`,
+    )
+    .all() as Array<Record<string, unknown>>;
+  const num = (value: unknown) => Number(value ?? 0);
+  const success = num(totals.success);
+  const alreadyAffiliate = num(totals.already_affiliate);
+  return {
+    total: num(totals.total),
+    converted: success + alreadyAffiliate,
+    generated: success,
+    alreadyAffiliate,
+    reused: num(totals.reused),
+    failed: num(totals.failed),
+    unavailable: num(totals.unavailable),
+    byPlatform: platformRows.map((row) => {
+      const id = String(row.platform) in PLATFORM_LABELS ? (String(row.platform) as PlatformId | "unknown") : "unknown";
+      return {
+        id,
+        label: PLATFORM_LABELS[id] ?? id,
+        total: num(row.total),
+        converted: num(row.converted),
+        failed: num(row.failed),
+      };
+    }),
+    recent: getRecentConversions(5),
+  };
+}
