@@ -3,7 +3,13 @@ import { listPublicIntegrations, testIntegration } from "../services/integration
 import { convertLink } from "../services/converter";
 import { ML_WORKING_ANNOUNCEMENT, broadcastToUsers } from "../services/broadcast";
 import { groupMessageLinks, processMessageLinks } from "../services/message-flow";
-import { getRuntimeSettings, isTelegramAdmin, setPaused } from "../settings";
+import {
+  getAutoDeleteMinutes,
+  getRuntimeSettings,
+  isTelegramAdmin,
+  setAutoDeleteMinutes,
+  setPaused,
+} from "../settings";
 import { countActiveUsers, countRecentRequests, countUsers, upsertTelegramUser } from "../services/users";
 import {
   clearUserHistory,
@@ -15,7 +21,8 @@ import {
 } from "../services/stats";
 import { extractFirstUrl } from "../urls";
 import { logEvent } from "../logger";
-import { sendHtml } from "./send";
+import { reactToMessage, sendHtml } from "./send";
+import { scheduleMessageDelete } from "./auto-delete";
 import { buildMessageText } from "./message-content";
 import {
   NO_LINK_MESSAGE,
@@ -31,6 +38,7 @@ import {
   publicHelp,
   publicMarketplacesText,
   publicWelcome,
+  reactionEmojiForResults,
   userHistoryText,
   userStatsText,
 } from "./messages";
@@ -247,6 +255,45 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
       case "/marketplaces":
         await sendHtml(token, chatId, publicMarketplacesText(), { replyTo });
         return;
+      case "/tmp":
+      case "/temporario": {
+        const arg = rest.trim().toLowerCase();
+        const current = getAutoDeleteMinutes(userId);
+        if (arg === "off" || arg === "desligar" || arg === "0") {
+          setAutoDeleteMinutes(userId, null);
+          await sendHtml(
+            token,
+            chatId,
+            "🧹 Limpeza automática desligada. Suas mensagens com links não serão mais apagadas.",
+            { replyTo },
+          );
+          return;
+        }
+        if (!arg && current !== null) {
+          setAutoDeleteMinutes(userId, null);
+          await sendHtml(
+            token,
+            chatId,
+            `🧹 Limpeza automática desligada (estava em ${current} min). Use /tmp para ativar de novo.`,
+            { replyTo },
+          );
+          return;
+        }
+        const parsed = arg ? Number(arg.replace(",", ".")) : 5;
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          await sendHtml(token, chatId, "Use assim: /tmp (5 min), /tmp 10 (minutos) ou /tmp off.", { replyTo });
+          return;
+        }
+        setAutoDeleteMinutes(userId, parsed);
+        const minutes = getAutoDeleteMinutes(userId) ?? 5;
+        await sendHtml(
+          token,
+          chatId,
+          `🧹 <b>Limpeza automática ativada.</b>\n\nSua mensagem com links será apagada após ${minutes} min. A resposta do bot com o link fica no chat.\n\nUse /tmp off para desligar.`,
+          { replyTo },
+        );
+        return;
+      }
       default:
         break;
     }
@@ -300,4 +347,13 @@ export async function handleUpdate(update: any, token: string, getStatus: () => 
   const results = await processMessageLinks(text, { source: "telegram", telegramUserId: userId, chatId });
   const reply = buildMessageReply(text, results);
   await sendHtml(token, chatId, reply.html, { replyTo, buttonUrl: reply.buttonUrl, buttonText: "🔗 Abrir link" });
+
+  const reaction = reactionEmojiForResults(results);
+  if (replyTo && reaction) {
+    await reactToMessage(token, chatId, replyTo, reaction);
+  }
+  const autoDeleteMinutes = getAutoDeleteMinutes(userId);
+  if (replyTo && autoDeleteMinutes) {
+    scheduleMessageDelete(token, chatId, replyTo, autoDeleteMinutes);
+  }
 }

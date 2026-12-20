@@ -6,6 +6,7 @@ import {
   NO_LINK_MESSAGE,
   UNSUPPORTED_STORE_MESSAGE,
   buildMessageReply,
+  reactionEmojiForResults,
 } from "../src/telegram/messages";
 import type { ConversionOutcome } from "../src/types";
 
@@ -307,5 +308,44 @@ describe("interpretação de mensagens", () => {
       "início https://shopee.com.br/product/1/2 meio https://www.amazon.com.br/dp/B09B2SBHQK fim https://www.magazineluiza.com.br/fone/p/12345678/ea/eaau/";
     const found = extractUrls(text);
     expect(found.map((item) => analyzeUrl(item.url).platform)).toEqual(["shopee", "amazon", "magalu"]);
+  });
+});
+
+describe("cores por marketplace e reação", () => {
+  test("Shopee usa cor laranja (🧡) e Mercado Livre usa amarelo (💛) no texto e na reação", async () => {
+    const shopeeText = "https://shopee.com.br/product/1/2";
+    const shopeeResults = await processMessageLinks(shopeeText, { source: "telegram" }, async () => makeOutcome());
+    const shopeeReply = buildMessageReply(shopeeText, shopeeResults);
+    expect(shopeeReply.html).toContain("🧡 Prontinho! Seu link já está convertido. 🛍️");
+    expect(shopeeReply.html).toContain("🧡 <b>Seu link:</b>");
+    expect(reactionEmojiForResults(shopeeResults)).toBe("🧡");
+
+    const mlText = "https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM";
+    const mlResults = await processMessageLinks(mlText, { source: "telegram" }, async () =>
+      makeOutcome({
+        platform: "mercado_livre",
+        canonicalKey: "mercado_livre:MLB1234567890",
+        affiliateUrl: "https://meli.la/gerado123",
+        product: null,
+      }),
+    );
+    const mlReply = buildMessageReply(mlText, mlResults);
+    expect(mlReply.html).toContain("💛 Prontinho! Seu link já está convertido. 🛍️");
+    expect(mlReply.html).toContain("💛 <b>Seu link:</b>");
+    expect(reactionEmojiForResults(mlResults)).toBe("💛");
+  });
+
+  test("mensagem com links de marketplaces diferentes não reage com uma cor só", async () => {
+    const text = "https://shopee.com.br/product/1/2 https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM";
+    const results = await processMessageLinks(text, { source: "telegram" }, async (url) =>
+      url.includes("shopee")
+        ? makeOutcome()
+        : makeOutcome({
+            platform: "mercado_livre",
+            canonicalKey: "mercado_livre:MLB1234567890",
+            affiliateUrl: "https://meli.la/gerado123",
+          }),
+    );
+    expect(reactionEmojiForResults(results)).toBeNull();
   });
 });

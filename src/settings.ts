@@ -72,6 +72,19 @@ export function setPaused(paused: boolean): void {
   setSetting("pausedUpdatedAt", nowIso());
 }
 
+/** Minutos para apagar automaticamente a mensagem do usuário; null = desligado. */
+export function getAutoDeleteMinutes(telegramId: string | number): number | null {
+  const raw = getSetting(`autoDeleteMinutes:${String(telegramId)}`);
+  if (!raw) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : null;
+}
+
+export function setAutoDeleteMinutes(telegramId: string | number, minutes: number | null): void {
+  const value = minutes && Number.isFinite(minutes) && minutes > 0 ? clampInt(minutes, 1, 1440) : 0;
+  setSetting(`autoDeleteMinutes:${String(telegramId)}`, String(value));
+}
+
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
 }

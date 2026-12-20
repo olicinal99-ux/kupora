@@ -17,6 +17,28 @@ export interface MessageReply {
   buttonUrl: string | null;
 }
 
+/** Cor (emoji) de cada marketplace nas respostas e na reação à mensagem do usuário. */
+const PLATFORM_COLORS: Record<string, string> = {
+  shopee: "🧡",
+  mercado_livre: "💛",
+};
+
+export function platformColor(platform: string | null | undefined): string {
+  return (platform && PLATFORM_COLORS[platform]) || "🔗";
+}
+
+/** Emoji de reação quando todos os links convertidos são do mesmo marketplace. */
+export function reactionEmojiForResults(results: MessageLinkResult[]): string | null {
+  const platforms = new Set<string>();
+  for (const result of results) {
+    const outcome = convertedOutcome(result.outcome);
+    if (outcome) platforms.add(outcome.platform);
+  }
+  if (platforms.size !== 1) return null;
+  const [platform] = [...platforms];
+  return PLATFORM_COLORS[platform] ?? null;
+}
+
 function convertedOutcome(outcome: ConversionOutcome | null): ConversionOutcome | null {
   if (!outcome) return null;
   if ((outcome.status === "success" || outcome.status === "already_affiliate") && outcome.affiliateUrl) return outcome;
@@ -48,27 +70,29 @@ function friendlyFailure(result: MessageLinkResult): string {
 
 function formatProductLines(outcome: ConversionOutcome): string[] {
   const platformLabel = PLATFORM_LABELS[outcome.platform] ?? "a loja";
+  const color = platformColor(outcome.platform);
   const lines: string[] = [];
   const title = outcome.product?.title ? truncate(outcome.product.title, 140) : null;
-  if (title) lines.push(`📦 <b>${esc(title)}</b>`);
+  if (title) lines.push(`${color} 📦 <b>${esc(title)}</b>`);
   const price = formatBRL(outcome.product?.price ?? null, outcome.product?.currency ?? "BRL");
-  if (price) lines.push(`💰 ${esc(price)}`);
+  if (price) lines.push(`${color} 💰 ${esc(price)}`);
   if (outcome.product?.discountPercent && outcome.product.discountPercent > 0) {
-    lines.push(`🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
+    lines.push(`${color} 🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
   }
   const shopLine = [outcome.product?.shopName, platformLabel].filter(Boolean).join(" • ");
-  if (shopLine) lines.push(`🏪 ${esc(shopLine)}`);
+  if (shopLine) lines.push(`${color} ${esc(shopLine)}`);
   return lines;
 }
 
 function formatConvertedBlock(outcome: ConversionOutcome): string {
   const url = outcome.affiliateUrl!;
+  const color = platformColor(outcome.platform);
   if (outcome.status === "already_affiliate") {
-    return `🔗 <b>Link já estava pronto:</b>\n${esc(url)}`;
+    return `${color} <b>Link já estava pronto:</b>\n${esc(url)}`;
   }
   const lines = formatProductLines(outcome);
   if (outcome.reused) lines.push("♻️ Link já gerado recentemente para este produto; reaproveitado para evitar duplicidade.");
-  lines.push(`🔗 <b>Seu link:</b>\n${esc(url)}`);
+  lines.push(`${color} <b>Seu link:</b>\n${esc(url)}`);
   return lines.join("\n");
 }
 
@@ -108,9 +132,10 @@ export function buildMessageReply(_originalText: string, results: MessageLinkRes
     return formatFailureBlock(result, true);
   });
 
+  const singleColor = reactionEmojiForResults(results);
   const parts: string[] = [];
   if (intro) parts.push(intro);
-  if (headline) parts.push(headline);
+  if (headline) parts.push(singleColor ? `${singleColor} ${headline}` : headline);
   if (blocks.length === 1) {
     parts.push(blocks[0]);
   } else {
@@ -121,27 +146,28 @@ export function buildMessageReply(_originalText: string, results: MessageLinkRes
 
 export function formatOutcome(outcome: ConversionOutcome): { html: string; buttonUrl: string | null; buttonText?: string } {
   const platformLabel = PLATFORM_LABELS[outcome.platform] ?? "a loja";
+  const color = platformColor(outcome.platform);
   const url = outcome.affiliateUrl;
 
   if (outcome.status === "success" && url) {
     const title = outcome.product?.title ? truncate(outcome.product.title, 140) : `Produto na ${platformLabel}`;
     const price = formatBRL(outcome.product?.price ?? null, outcome.product?.currency ?? "BRL");
-    const lines: string[] = ["Prontinho! Seu link já está convertido. 🛍️", "", `📦 <b>${esc(title)}</b>`];
-    if (price) lines.push(`💰 ${esc(price)}`);
+    const lines: string[] = [`${color} Prontinho! Seu link já está convertido. 🛍️`, "", `${color} 📦 <b>${esc(title)}</b>`];
+    if (price) lines.push(`${color} 💰 ${esc(price)}`);
     if (outcome.product?.discountPercent && outcome.product.discountPercent > 0) {
-      lines.push(`🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
+      lines.push(`${color} 🏷️ Desconto informado: ${esc(outcome.product.discountPercent)}%`);
     }
     const shopLine = [outcome.product?.shopName, platformLabel].filter(Boolean).join(" • ");
-    if (shopLine) lines.push(`🛍️ ${esc(shopLine)}`);
-    lines.push(`🏪 Loja: <b>${esc(platformLabel)}</b>`);
+    if (shopLine) lines.push(`${color} ${esc(shopLine)}`);
+    lines.push(`${color} Loja: <b>${esc(platformLabel)}</b>`);
     if (outcome.reused) lines.push("♻️ Link já gerado recentemente para este produto; reaproveitado para evitar duplicidade.");
-    lines.push("", "🔗 <b>Seu link:</b>", esc(url));
+    lines.push("", `${color} <b>Seu link:</b>`, esc(url));
     return { html: lines.join("\n"), buttonUrl: url, buttonText: "🔗 Abrir link" };
   }
 
   if (outcome.status === "already_affiliate" && url) {
     const lines = [
-      "Prontinho! Seu link já estava pronto. 🛍️",
+      `${color} Prontinho! Seu link já estava pronto. 🛍️`,
       "",
       esc(outcome.message),
       "",
@@ -213,6 +239,7 @@ export function publicHelp(isAdmin: boolean): string {
     "/estatisticas — Resumo das suas conversões",
     "/limparhistorico — Apagar o seu histórico",
     "/marketplaces — Plataformas disponíveis",
+    "/tmp — Apagar suas mensagens com links depois de 5 min (use /tmp off para desligar)",
     "/cancelar — Cancelar uma operação em andamento",
     "/sobre — Conhecer o Kupora",
     "/suporte — Informações de suporte",

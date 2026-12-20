@@ -5,6 +5,7 @@ import { ensureIntegrationsSeeded, updateIntegration } from "../src/services/int
 import { buildMessageText } from "../src/telegram/message-content";
 import { clearUserHistory, getAdminOverview, getUserStats, listUserConversions } from "../src/services/stats";
 import { findCachedSuccess } from "../src/services/conversion-store";
+import { getAutoDeleteMinutes, setAutoDeleteMinutes } from "../src/settings";
 import { countActiveUsers, upsertTelegramUser } from "../src/services/users";
 import { processMessageLinks } from "../src/services/message-flow";
 import {
@@ -198,6 +199,15 @@ describe("histórico e estatísticas por usuário", () => {
 
   test("histórico vazio tem mensagem amigável", () => {
     expect(userHistoryText([])).toContain("ainda não tem conversões");
+  });
+
+  test("tempo de limpeza automática é salvo por usuário", () => {
+    expect(getAutoDeleteMinutes("111")).toBeNull();
+    setAutoDeleteMinutes("111", 5);
+    expect(getAutoDeleteMinutes("111")).toBe(5);
+    expect(getAutoDeleteMinutes("222")).toBeNull();
+    setAutoDeleteMinutes("111", 0);
+    expect(getAutoDeleteMinutes("111")).toBeNull();
   });
 
   test("usuários ativos são contados pela última atividade", () => {

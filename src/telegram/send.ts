@@ -33,3 +33,30 @@ export async function sendHtml(
     });
   }
 }
+
+/** Reage à mensagem do usuário com um emoji (ex.: 🧡 Shopee, 💛 Mercado Livre). */
+export async function reactToMessage(token: string, chatId: string, messageId: number, emoji: string): Promise<void> {
+  const response = await telegramApi(
+    token,
+    "setMessageReaction",
+    { chat_id: chatId, message_id: messageId, reaction: [{ type: "emoji", emoji }] },
+    10_000,
+  );
+  if (!response.ok) {
+    logEvent("warn", "telegram", "Falha ao reagir à mensagem", {
+      code: response.error_code,
+      error: redact(response.description ?? ""),
+    });
+  }
+}
+
+/** Apaga uma mensagem do chat. Só funciona onde o bot tem permissão para apagar. */
+export async function deleteMessage(token: string, chatId: string, messageId: number): Promise<void> {
+  const response = await telegramApi(token, "deleteMessage", { chat_id: chatId, message_id: messageId }, 10_000);
+  if (!response.ok) {
+    logEvent("warn", "telegram", "Falha ao apagar mensagem", {
+      code: response.error_code,
+      error: redact(response.description ?? ""),
+    });
+  }
+}
