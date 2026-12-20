@@ -30,13 +30,14 @@ function seedValues(id: IntegrationId): { config: Record<string, string>; secret
           apiBase: env("ML_API_BASE") || "https://celx.com.br/api/v1",
           mcpUrl: env("ML_MCP_URL") || "https://celx.com.br/mcp",
           clientId: env("ML_CLIENT_ID"),
-          affiliateId: env("ML_AFFILIATE_ID"),
+          affiliateTag: env("ML_AFFILIATE_TAG") || env("ML_AFFILIATE_ID"),
         },
         secrets: {
           apiToken: env("ML_API_TOKEN"),
           mcpAccessToken: env("ML_MCP_ACCESS_TOKEN"),
           clientSecret: env("ML_CLIENT_SECRET"),
           refreshToken: env("ML_REFRESH_TOKEN"),
+          cookiesJson: env("ML_AFFILIATE_COOKIES_JSON"),
         },
       };
     case "shopee":

@@ -241,6 +241,8 @@ export function analyzeUrl(input: string | URL): UrlAnalysis {
       const id = `${match[1].toUpperCase()}${match[2]}`;
       base.productId = id;
       base.canonicalKey = `ml:${id}`;
+    } else {
+      base.canonicalKey = `ml:url:${host}${path.replace(/\/+$/, "") || "/"}`;
     }
     base.isShortener = isShortenerHost(host);
     return base;

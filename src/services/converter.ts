@@ -3,6 +3,7 @@ import { getIntegrationValues, isIntegrationEnabled, isIntegrationReadyForConver
 import { logEvent, redact } from "../logger";
 import { convertShopee, type ShopeeCreds } from "../marketplaces/shopee";
 import { convertAmazon, type AmazonCreds } from "../marketplaces/amazon";
+import { createMercadoLivreAffiliateLink, type MercadoLivreAffiliateCreds } from "../marketplaces/mercado-livre-affiliate";
 import { PLATFORM_LABELS } from "../integrations/catalog";
 import { analyzeUrl, extractFirstUrl, parseHttpUrl, resolveShortUrl, type PlatformId, type UrlAnalysis } from "../urls";
 import type { ConversionOutcome, ProductInfo } from "../types";
@@ -53,6 +54,18 @@ function callPlatform(platform: PlatformId, analysis: UrlAnalysis): Promise<Plat
       message: "Link de associado gerado e confirmado pela Amazon Creators API.",
     }));
   }
+  if (platform === "mercado_livre") {
+    const values = getIntegrationValues("mercado_livre");
+    const creds: MercadoLivreAffiliateCreds = {
+      tag: values.affiliateTag ?? "",
+      cookiesJson: values.cookiesJson ?? "",
+    };
+    return createMercadoLivreAffiliateLink(creds, analysis.productUrl).then((url) => ({
+      url,
+      product: null,
+      message: "Link de afiliado gerado pelo programa Mercado Livre Afiliados.",
+    }));
+  }
   return Promise.reject(new IntegrationError("UNSUPPORTED_PLATFORM", "Conversão automática indisponível para esta plataforma."));
 }
 
@@ -65,6 +78,10 @@ function accountKeyFor(platform: PlatformId): string | null {
   if (platform === "amazon") {
     const values = getIntegrationValues("amazon");
     return `amazon:${values.partnerTag ?? ""}`;
+  }
+  if (platform === "mercado_livre") {
+    const values = getIntegrationValues("mercado_livre");
+    return `mercado_livre:${values.affiliateTag ?? ""}`;
   }
   return null;
 }
@@ -204,24 +221,6 @@ export async function convertLink(rawInput: string, options: ConvertOptions): Pr
     });
   }
 
-  if (analysis.platform === "mercado_livre") {
-    if (!isIntegrationEnabled("mercado_livre")) {
-      return recordOutcome(base, options, startedAt, {
-        ok: false,
-        status: "unavailable",
-        errorCode: "INTEGRATION_DISABLED",
-        message: "A integração do Mercado Livre está temporariamente desativada.",
-      });
-    }
-    return recordOutcome(base, options, startedAt, {
-      ok: false,
-      status: "unavailable",
-      errorCode: "ML_NO_AFFILIATE_API",
-      message:
-        "Conversão automática indisponível para Mercado Livre: a conexão Celx disponível é de gestão de vendas e o Mercado Livre não oferece API pública de afiliados. Nenhum link foi gerado.",
-    });
-  }
-
   if (analysis.platform === "magalu") {
     if (!isIntegrationEnabled("magalu")) {
       return recordOutcome(base, options, startedAt, {
@@ -241,7 +240,7 @@ export async function convertLink(rawInput: string, options: ConvertOptions): Pr
   }
 
   // Shopee e Amazon exigem a identificação do produto.
-  if (!analysis.canonicalKey) {
+  if (!analysis.canonicalKey && (analysis.platform === "shopee" || analysis.platform === "amazon")) {
     return recordOutcome(base, options, startedAt, {
       ok: false,
       status: "invalid",
@@ -267,7 +266,10 @@ export async function convertLink(rawInput: string, options: ConvertOptions): Pr
       ok: false,
       status: "not_configured",
       errorCode: "INTEGRATION_NOT_CONFIGURED",
-      message: `${label} ainda não está configurada.`,
+      message:
+        analysis.platform === "mercado_livre"
+          ? "Mercado Livre ainda não está configurado. Configure ML_AFFILIATE_TAG e ML_AFFILIATE_COOKIES_JSON no Render."
+          : `${label} ainda não está configurada.`,
     });
   }
 

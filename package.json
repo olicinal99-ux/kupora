@@ -9,5 +9,9 @@
     "dev": "bun --watch src/main.ts",
     "test": "bun test",
     "build:check": "bun build src/main.ts --target=bun --outdir=.tmp-build"
+  },
+  "dependencies": {
+    "@afilimax/core": "^0.6.0",
+    "@afilimax/mercado-livre-provider": "0.2.1"
   }
 }

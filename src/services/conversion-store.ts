@@ -186,7 +186,7 @@ export function classifyError(error: unknown): { status: ConversionStatus; code:
     let status: ConversionStatus = "error";
     if (error.code === "SHOPEE_PRODUCT_NOT_FOUND" || error.code === "AMAZON_PRODUCT_NOT_FOUND") status = "not_found";
     else if (error.code === "SHOPEE_INVALID_URL" || error.code === "AMAZON_INVALID_ASIN") status = "invalid";
-    else if (error.code.includes("NOT_CONFIGURED")) status = "not_configured";
+    else if (error.code.includes("NOT_CONFIGURED") || error.code === "ML_AFFILIATE_AUTH") status = "not_configured";
     return { status, code: error.code, message: error.userMessage, technical: error.message };
   }
   return {

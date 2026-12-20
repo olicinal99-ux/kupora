@@ -5,6 +5,7 @@ const MIN_GAP_MS: Record<string, number> = {
   shopee: 300,
   amazon: 350,
   celx: 250,
+  ml_affiliate: 1000,
 };
 
 export async function withProviderLimit<T>(provider: string, fn: () => Promise<T>): Promise<T> {

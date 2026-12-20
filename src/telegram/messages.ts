@@ -33,7 +33,9 @@ function friendlyFailure(result: MessageLinkResult): string {
     case "unsupported":
       return UNSUPPORTED_STORE_MESSAGE;
     case "error":
-      return GENERIC_FAILURE_MESSAGE;
+      return result.outcome.platform === "mercado_livre" && result.outcome.message
+        ? result.outcome.message
+        : GENERIC_FAILURE_MESSAGE;
     case "unavailable":
     case "not_configured":
     case "not_found":
@@ -169,9 +171,9 @@ export function publicWelcome(isAdmin: boolean): string {
     "Sou um gerador de links de grandes empresas de e-commerce.",
     "Envie o link de um produto e eu devolvo o link pronto para você.",
     "",
-    "✅ Conversão automática ativa: <b>Shopee</b>",
-    "🕒 Aguardando credenciais: <b>Amazon</b>",
-    "ℹ️ Mercado Livre e Magalu: conversão automática indisponível nesta versão. Eu aviso quando o link não puder ser convertido.",
+    "✅ Conversão automática: <b>Shopee</b>",
+    "🕒 Aguardando credenciais: <b>Amazon</b> e <b>Mercado Livre</b> (quando configurado, usa o Mercado Livre Afiliados).",
+    "ℹ️ Magalu: links de vitrine são reconhecidos; links comuns não são convertidos.",
     "",
     "Pode enviar link no texto, em foto, vídeo ou documento com legenda. Não precisa de cadastro nem senha.",
     "",
@@ -264,9 +266,8 @@ function availabilityLine(id: string, readyForConversion: boolean): string {
   switch (id) {
     case "shopee":
     case "amazon":
-      return readyForConversion ? "disponível" : "aguardando configuração";
     case "mercado_livre":
-      return "sem conversão automática (sem API pública de afiliados)";
+      return readyForConversion ? "disponível" : "aguardando configuração";
     case "magalu":
       return "reconhece links de vitrine; sem conversão automática";
     default:
@@ -278,7 +279,12 @@ export function publicMarketplacesText(): string {
   const integrations = listPublicIntegrations().filter((item) => item.kind === "marketplace");
   const lines = ["🛒 <b>Marketplaces</b>", ""];
   for (const item of integrations) {
-    const icon = item.id === "shopee" || item.id === "amazon" ? (item.readyForConversion ? "🟢" : "🕒") : "⚪";
+    const icon =
+      item.id === "shopee" || item.id === "amazon" || item.id === "mercado_livre"
+        ? item.readyForConversion
+          ? "🟢"
+          : "🕒"
+        : "⚪";
     lines.push(`${icon} <b>${esc(item.name)}</b> — ${esc(availabilityLine(item.id, item.readyForConversion))}`);
   }
   lines.push("", "<i>Envie um link e eu digo se consigo converter.</i>");
@@ -296,7 +302,7 @@ export function adminConfigText(): string {
     `Reaproveitamento de links: <b>${settings.dedupeHours}</b> horas`,
     `Administradores no Telegram: <code>${esc(admins.join(", ") || "nenhum")}</code>`,
     "",
-    "O Kupora roda somente como bot. Configure as credenciais e os administradores pelas variáveis de ambiente do servidor: TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, SHOPEE_APP_ID, SHOPEE_APP_SECRET e ADMIN_TELEGRAM_IDS.",
+    "O Kupora roda somente como bot. Configure as credenciais e os administradores pelas variáveis de ambiente do servidor: TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, SHOPEE_APP_ID, SHOPEE_APP_SECRET, ML_AFFILIATE_TAG, ML_AFFILIATE_COOKIES_JSON e ADMIN_TELEGRAM_IDS.",
   ].join("\n");
 }
 
@@ -413,7 +419,10 @@ export function adminHealthText(status: BotStatus): string {
   const lines = ["🩺 <b>Saúde do Kupora</b>", "", `Bot: <b>${esc(status.username)}</b> — ${esc(stateLabel(status.state))}`, ""];
   for (const integration of listPublicIntegrations()) {
     lines.push(`• <b>${esc(integration.name)}</b>: ${esc(integration.statusLabel)}`);
-    if (integration.kind === "marketplace" && (integration.id === "shopee" || integration.id === "amazon")) {
+    if (
+      integration.kind === "marketplace" &&
+      (integration.id === "shopee" || integration.id === "amazon" || integration.id === "mercado_livre")
+    ) {
       lines.push(`  Conversão automática: ${integration.readyForConversion ? "pronta" : "aguardando configuração"}`);
     }
   }

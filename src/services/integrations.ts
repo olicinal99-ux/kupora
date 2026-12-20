@@ -5,7 +5,7 @@ import { logEvent, redact } from "../logger";
 import { sealJson } from "../vault";
 import { testShopee } from "../marketplaces/shopee";
 import { testAmazon } from "../marketplaces/amazon";
-import { testMercadoLivre } from "../marketplaces/mercado-livre";
+import { testMercadoLivreAffiliateConfig } from "../marketplaces/mercado-livre-affiliate";
 import { testMagalu } from "../marketplaces/magalu";
 import { testTelegram } from "../telegram/api";
 import {
@@ -66,6 +66,8 @@ const STATUS_LABELS: Record<IntegrationStatus, string> = {
 function maskSecret(value: string): string {
   if (!value) return "";
   if (value.length <= 6) return "••••••";
+  // Valores longos (ex.: JSON de cookies) nunca mostram nem o final.
+  if (value.length > 64) return "••••••";
   return `••••••••${value.slice(-4)}`;
 }
 
@@ -222,7 +224,10 @@ export async function testIntegration(id: string): Promise<PublicIntegration> {
         });
         break;
       case "mercado_livre":
-        result = await testMercadoLivre({ mcpUrl: values.mcpUrl, mcpAccessToken: values.mcpAccessToken });
+        result = testMercadoLivreAffiliateConfig({
+          tag: values.affiliateTag,
+          cookiesJson: values.cookiesJson,
+        });
         break;
       case "magalu":
         result = await testMagalu();

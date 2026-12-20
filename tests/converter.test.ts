@@ -19,6 +19,14 @@ function configureShopeeFake(): void {
   });
 }
 
+function configureMercadoLivreFake(): void {
+  updateIntegration("mercado_livre", {
+    enabled: true,
+    config: { affiliateTag: "tag-de-teste" },
+    secrets: { cookiesJson: JSON.stringify([{ name: "ssid", value: "cookie-secreto-123" }]) },
+  });
+}
+
 function clearAmazon(): void {
   updateIntegration("amazon", {
     enabled: true,
@@ -64,12 +72,93 @@ describe("conversor - caminhos sem chamada externa", () => {
     expect(outcome.errorCode).toBe("ALREADY_AFFILIATE");
   });
 
-  test("Mercado Livre retorna indisponível e nunca inventa link", async () => {
+  test("Mercado Livre sem credenciais retorna not_configured e nunca inventa link", async () => {
     const outcome = await convertLink("https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM", { source: "painel" });
-    expect(outcome.status).toBe("unavailable");
-    expect(outcome.errorCode).toBe("ML_NO_AFFILIATE_API");
+    expect(outcome.status).toBe("not_configured");
+    expect(outcome.errorCode).toBe("INTEGRATION_NOT_CONFIGURED");
     expect(outcome.affiliateUrl).toBeNull();
-    expect(outcome.message).toContain("não oferece API pública de afiliados");
+    expect(outcome.message).toContain("ML_AFFILIATE_TAG");
+  });
+
+  test("Mercado Livre com sessão simulada gera link de afiliado pelo provider", async () => {
+    configureMercadoLivreFake();
+    const originalFetch = globalThis.fetch;
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : String(input?.url ?? input);
+      requests.push({ url, init });
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}"));
+        expect(body.tag).toBe("tag-de-teste");
+        expect(body.url).toContain("MLB-1234567890");
+        return new Response(JSON.stringify({ short_url: "https://meli.la/gerado123", tag: body.tag }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response('<script>window.csrfToken = "csrf-teste-123"</script>', {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }) as any;
+    try {
+      const outcome = await convertLink("https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM", {
+        source: "telegram",
+        telegramUserId: "777",
+        chatId: "777",
+      });
+      expect(outcome.status).toBe("success");
+      expect(outcome.ok).toBe(true);
+      expect(outcome.platform).toBe("mercado_livre");
+      expect(outcome.affiliateUrl).toBe("https://meli.la/gerado123");
+      expect(outcome.errorCode).toBeNull();
+      expect(outcome.message).toContain("Mercado Livre Afiliados");
+      expect(JSON.stringify(outcome)).not.toContain("cookie-secreto-123");
+      const post = requests.find((item) => item.init?.method === "POST");
+      expect(post).toBeDefined();
+      expect(String((post!.init!.headers as Record<string, string>).cookie)).toContain("ssid=cookie-secreto-123");
+      expect((post!.init!.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-teste-123");
+      const row = getDb().query("SELECT account_key FROM conversions ORDER BY id DESC LIMIT 1").get() as { account_key: string };
+      expect(row.account_key).toBe("mercado_livre:tag-de-teste");
+      const reply = buildMessageReply("https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM", [
+        { link: { raw: "https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM", originalUrl: "https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM", occurrences: [] }, outcome, failure: null },
+      ]);
+      expect(reply.html).toContain("https://meli.la/gerado123");
+      expect(reply.html).toContain("Prontinho! Seu link já está convertido. 🛍️");
+      expect(reply.buttonUrl).toBe("https://meli.la/gerado123");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("Mercado Livre com sessão expirada pede renovação e nunca devolve o link original como afiliado", async () => {
+    configureMercadoLivreFake();
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (_input: any, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return new Response("unauthorized session expired", { status: 401 });
+      }
+      return new Response('<script>window.csrfToken = "csrf-teste-123"</script>', { status: 200 });
+    }) as any;
+    try {
+      const input = "https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM";
+      const outcome = await convertLink(input, { source: "telegram", telegramUserId: "778", chatId: "778" });
+      expect(outcome.status).toBe("not_configured");
+      expect(outcome.ok).toBe(false);
+      expect(outcome.errorCode).toBe("ML_AFFILIATE_AUTH");
+      expect(outcome.affiliateUrl).toBeNull();
+      expect(outcome.message).toContain("Renove os cookies");
+      expect(JSON.stringify(outcome)).not.toContain("cookie-secreto-123");
+      const reply = buildMessageReply(input, [
+        { link: { raw: input, originalUrl: input, occurrences: [] }, outcome, failure: null },
+      ]);
+      expect(reply.html).toContain("Renove os cookies");
+      expect(reply.html).not.toContain("Prontinho");
+      expect(reply.html).not.toContain("Seu link:");
+      expect(reply.buttonUrl).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   test("Magalu comum retorna indisponível e nunca inventa link", async () => {
@@ -181,12 +270,13 @@ describe("conversor - caminhos sem chamada externa", () => {
     const results = await processMessageLinks(text, { source: "telegram", telegramUserId: "201", chatId: "201" });
     expect(results).toHaveLength(2);
     expect(results[0].outcome?.status).toBe("already_affiliate");
-    expect(results[1].outcome?.status).toBe("unavailable");
+    expect(results[1].outcome?.status).toBe("not_configured");
     const reply = buildMessageReply(text, results);
     expect(reply.html).toContain("Encontrei 2 links na sua mensagem! 💜");
     expect(reply.html).toContain("Prontinho! Converti os links que consegui. 🛍️");
     expect(reply.html).toContain("https://s.shopee.com.br/4VfCuPCdiT");
     expect(reply.html).toContain("https://produto.mercadolivre.com.br/MLB-1234567890-fone-_JM");
+    expect(reply.html).toContain("Mercado Livre ainda não está configurado");
     expect(reply.html).not.toContain("Olha estes achados:");
     expect(reply.html).not.toContain("corre!");
     expect(reply.buttonUrl).toBeNull();

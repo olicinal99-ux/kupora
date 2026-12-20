@@ -43,3 +43,9 @@ services:
         sync: false
       - key: ML_REFRESH_TOKEN
         sync: false
+      - key: ML_AFFILIATE_TAG
+        sync: false
+      - key: ML_AFFILIATE_COOKIES_JSON
+        sync: false
+      - key: ADMIN_TELEGRAM_IDS
+        sync: false
