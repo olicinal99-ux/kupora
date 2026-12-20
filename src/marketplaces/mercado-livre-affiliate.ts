@@ -137,6 +137,12 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 function classifyProviderError(error: unknown): IntegrationError {
   if (error instanceof IntegrationError) return error;
   const message = error instanceof Error ? error.message : String(error ?? "");
+  if (/must be active|status:\s*closed|article.*closed|not active/i.test(message)) {
+    return new IntegrationError(
+      "ML_AFFILIATE_PRODUCT_UNAVAILABLE",
+      "Este produto está encerrado ou indisponível no Mercado Livre. Envie o link de outro produto ativo.",
+    );
+  }
   if (/missing affiliate link/i.test(message)) {
     return new IntegrationError(
       "ML_AFFILIATE_INVALID_RESULT",

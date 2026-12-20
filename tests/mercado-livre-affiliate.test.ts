@@ -148,6 +148,31 @@ describe("Mercado Livre Afiliados - geração de link", () => {
     expect(String(error.message)).not.toContain("cookie-secreto-xyz");
   });
 
+  test("produto encerrado (400) informa que o produto está indisponível, não que os cookies expiraram", async () => {
+    let error: any = null;
+    try {
+      await createMercadoLivreAffiliateLink(
+        { tag: "minha-tag", cookiesJson: COOKIES },
+        PRODUCT_URL,
+        {
+          providerFactory: () => ({
+            async createAffiliateUrl() {
+              throw new Error(
+                'Failed to create Mercado Livre affiliate URL: 400 {"error":{"message":"The article must be active, status: closed","error_code":"4004"}}',
+              );
+            },
+          }),
+        },
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).not.toBeNull();
+    expect(error.code).toBe("ML_AFFILIATE_PRODUCT_UNAVAILABLE");
+    expect(error.userMessage).toContain("produto está encerrado");
+    expect(error.userMessage).not.toContain("cookies");
+  });
+
   test("excesso de requisições (429) usa mensagem amigável", async () => {
     await expect(
       createMercadoLivreAffiliateLink(
