@@ -111,7 +111,7 @@ export function parseAffiliateCookies(rawJson: string): AffiliateCookie[] {
 }
 
 /** Se a URL for a página de verificação de conta do Mercado Livre, devolve o destino real do parâmetro go. */
-function unwrapAccountVerification(url: URL): URL | null {
+export function unwrapAccountVerification(url: URL): URL | null {
   if (!isMercadoLivreHost(cleanHostname(url.hostname))) return null;
   if (!/account-verification/i.test(url.pathname)) return null;
   const target = url.searchParams.get("go");
@@ -121,6 +121,14 @@ function unwrapAccountVerification(url: URL): URL | null {
   const host = cleanHostname(parsedTarget.hostname);
   if (!isMercadoLivreHost(host) || hostMatches(host, "meli.la")) return null;
   return parsedTarget;
+}
+
+/** Devolve o destino real quando o link cai em /gz/account-verification?go=...; senão devolve a URL original. */
+export function unwrapMercadoLivreAccountVerification(rawUrl: string): string {
+  const parsed = parseHttpUrl(rawUrl);
+  if (!parsed) return rawUrl;
+  const unwrapped = unwrapAccountVerification(parsed);
+  return unwrapped ? unwrapped.toString() : rawUrl;
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {

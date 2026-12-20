@@ -3,7 +3,11 @@ import { getIntegrationValues, isIntegrationEnabled, isIntegrationReadyForConver
 import { logEvent, redact } from "../logger";
 import { convertShopee, type ShopeeCreds } from "../marketplaces/shopee";
 import { convertAmazon, type AmazonCreds } from "../marketplaces/amazon";
-import { createMercadoLivreAffiliateLink, type MercadoLivreAffiliateCreds } from "../marketplaces/mercado-livre-affiliate";
+import {
+  createMercadoLivreAffiliateLink,
+  unwrapMercadoLivreAccountVerification,
+  type MercadoLivreAffiliateCreds,
+} from "../marketplaces/mercado-livre-affiliate";
 import { PLATFORM_LABELS } from "../integrations/catalog";
 import { analyzeUrl, extractFirstUrl, parseHttpUrl, resolveShortUrl, type PlatformId, type UrlAnalysis } from "../urls";
 import type { ConversionOutcome, ProductInfo } from "../types";
@@ -180,8 +184,10 @@ export async function convertLink(rawInput: string, options: ConvertOptions): Pr
       const finalUrl = await resolveShortUrl(parsedInitial.toString());
       const parsedFinal = parseHttpUrl(finalUrl);
       if (!parsedFinal) throw new IntegrationError("SHORT_LINK_INVALID", "O link encurtado não levou a um endereço válido.");
-      analysis = analyzeUrl(parsedFinal);
-      base.resolvedUrl = parsedFinal.toString();
+      // O meli.la pode cair em /gz/account-verification?go=<destino>; usa o destino real antes de analisar.
+      const unwrappedFinal = parseHttpUrl(unwrapMercadoLivreAccountVerification(parsedFinal.toString())) ?? parsedFinal;
+      analysis = analyzeUrl(unwrappedFinal);
+      base.resolvedUrl = unwrappedFinal.toString();
     } catch (error) {
       const info = classifyError(error);
       return recordOutcome(base, options, startedAt, {

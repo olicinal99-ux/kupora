@@ -131,6 +131,43 @@ describe("conversor - caminhos sem chamada externa", () => {
     }
   });
 
+  test("link meli.la que cai em account-verification é desembrulhado antes de chamar o provider", async () => {
+    configureMercadoLivreFake();
+    const originalFetch = globalThis.fetch;
+    let postBody: any = null;
+    globalThis.fetch = (async (input: any, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : String(input?.url ?? input);
+      if (url.startsWith("https://meli.la/")) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location:
+              "https://www.mercadolivre.com.br/gz/account-verification?go=https%3A%2F%2Fwww.mercadolivre.com.br%2Fup%2FMLBU2260844332%3Fmatt_tool%3D38524122%26pdp_filters%3Ditem_id%253AMLB4051231196&tid=abc",
+          },
+        });
+      }
+      if (init?.method === "POST") {
+        postBody = JSON.parse(String(init.body ?? "{}"));
+        return new Response(JSON.stringify({ short_url: "https://meli.la/1EGS9Jd", tag: postBody.tag }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response('<script>window.csrfToken = "csrf-teste-123"</script>', { status: 200 });
+    }) as any;
+    try {
+      const outcome = await convertLink("https://meli.la/26B2Mov", { source: "telegram", telegramUserId: "779", chatId: "779" });
+      expect(outcome.status).toBe("success");
+      expect(outcome.affiliateUrl).toBe("https://meli.la/1EGS9Jd");
+      expect(postBody).not.toBeNull();
+      expect(postBody.url).toBe(
+        "https://www.mercadolivre.com.br/up/MLBU2260844332?matt_tool=38524122&pdp_filters=item_id%3AMLB4051231196",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("Mercado Livre com sessão expirada pede renovação e nunca devolve o link original como afiliado", async () => {
     configureMercadoLivreFake();
     const originalFetch = globalThis.fetch;
